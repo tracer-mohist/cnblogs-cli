@@ -1,0 +1,7 @@
+# Prefer GitHub's documented same-repo reusable-workflow form that actionlint
+# can validate (`./.github/workflows/...`). The newer `$/` self-repository
+# syntax is not accepted by actionlint 1.7.12 yet (rhysd/actionlint#711).
+rules:
+  self-repository:
+    ignore:
+      - release-plz.yml:85

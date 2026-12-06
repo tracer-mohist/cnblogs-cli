@@ -29,14 +29,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          version: 2026.12.3
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-          install: true
-
       - name: Create release PR
         uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
@@ -62,14 +54,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Setup mise
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          version: 2026.12.3
-          cache: true
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-          install: true
 
       - name: Create git tag
         id: release
@@ -98,7 +82,7 @@ jobs:
     name: publish-binaries
     needs: release-plz-release
     if: needs.release-plz-release.outputs.releases_created == 'true'
-    uses: $/.github/workflows/release.yml
+    uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-plz-release.outputs.tag }}
     permissions:
