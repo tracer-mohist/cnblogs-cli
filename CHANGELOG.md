@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `user status` no longer clears OpenAPI / MetaWeblog secrets when refreshing
+  the profile into `~/.cnblogs/token`.
+
 ### Added
 
+- OpenAPI PAT from env `CNBLOGS_TOKEN` (preferred over the credential file).
+- Optional MetaWeblog token: env `CNBLOGS_METAWEBLOG_TOKEN` or file field
+  `metaweblog_token`; set via `cnblogs user login --metaweblog-token <T>`.
+  Blog app fallback env `CNBLOGS_BLOG_APP` when cache `blog_app` is empty.
+- Unix credential dir/file modes `0700` / `0600` on create and rewrite.
 - Repository community health files: Code of Conduct, Contributing, Changelog,
   and dual MIT license layout (project `LICENSE` plus unchanged upstream text
   under `LICENSES/`).
@@ -25,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `user status --json` is an auth status object with
+  `authenticated` and `token_source` (`env` \| `file` \| `none`); when
+  authenticated it still flattens `UserInfo` fields (no token secret).
+  Unauthenticated status exits `0` with `authenticated: false`.
+- **Breaking:** `user token --json` includes `token_source`; the `token`
+  value is the effective OpenAPI PAT (`CNBLOGS_TOKEN` over file).
+- `user login` accepts an optional OpenAPI PAT and/or `--metaweblog-token`.
+- `user logout` clears only `~/.cnblogs/token`; env vars are unchanged.
 - Removed the `anyhow` dependency; the CLI uses only `shared::error::Result`.
 - **Breaking:** `post show` human mode prints plain Markdown on stdout;
   `termimad` dependency removed.

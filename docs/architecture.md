@@ -10,7 +10,8 @@ layout, HTTP, errors, or `--json` output. Tooling and release flow stay in
 - Fractal (by domain) layout: each domain owns its CLI, API calls, and models.
 - Shared cross-cutting code only under `shared/` (HTTP, config/token, output,
   errors, time, HTML→Markdown).
-- Stable agent contract: global `--json`, exit codes, `~/.cnblogs/token`.
+- Stable agent contract: global `--json`, exit codes, credential file
+  `~/.cnblogs/token` (plus env overrides below).
 - Small, independently mergeable PRs; prefer boring over clever.
 
 ## Target tree
@@ -22,7 +23,7 @@ src/
 ├── shared/
 │   ├── mod.rs
 │   ├── context.rs              # runtime handle (client, cache, terminal)
-│   ├── config.rs               # ~/.cnblogs/token
+│   ├── config.rs               # ~/.cnblogs/token + credential resolution
 │   ├── output.rs               # stdout / stderr helpers
 │   ├── http.rs                 # ApiClient + response helpers
 │   ├── urls.rs                 # API base URL constants
@@ -40,6 +41,22 @@ src/
 ├── news/
 └── fav/
 ```
+
+## Credentials
+
+Two independent secrets (do not interchange):
+
+| Kind | Env (wins) | File field in `~/.cnblogs/token` |
+|------|------------|-----------------------------------|
+| OpenAPI PAT | `CNBLOGS_TOKEN` | `token` |
+| MetaWeblog | `CNBLOGS_METAWEBLOG_TOKEN` | `metaweblog_token` (optional) |
+| Blog app | `CNBLOGS_BLOG_APP` (fallback) | `blog_app` (preferred when non-empty) |
+
+- File/dir modes on Unix: `0600` / `0700` when creating or rewriting.
+- `user status` refreshes profile fields and **must not** clear stored secrets.
+- `user logout` clears the file only; env vars are untouched.
+- Missing credentials for a required operation → `Error::Auth` (exit `3`) and
+  name the env var / login flag to set.
 
 Do **not** add empty domain directories (`category/`, `tag/`, `image/`,
 `comment/`, …) until those commands exist. Comments stay as subcommands under
@@ -143,5 +160,9 @@ Human `post show` prints plain Markdown text from `html_to_markdown` (no
 | 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style`; see [json.md](json.md) |
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown; clap `--json` usage errors |
 | 6 | `chore: drop anyhow` | Dependency cleanup only |
+
+Auth / feature series (after the layout series above): start with credential
+resolution (`CNBLOGS_TOKEN`, file modes, status token preserve); MetaWeblog
+client and post CRUD follow in later PRs.
 
 Do not merge or edit the open release-plz release PR as part of this series.

@@ -21,10 +21,49 @@ use clap’s normal human output (not JSON).
 | Command | Success shape |
 |---------|----------------|
 | `user login <token>` | `UserInfo` object |
-| `user status` | `UserInfo` object |
-| `user token` | `{"token":"..."}` |
-| `user logout` | `{"logged_out":true}` |
+| `user login --metaweblog-token <T>` | `{"metaweblog_token_saved":true}` |
+| `user status` | Auth status object (below) |
+| `user token` | `{"token":"...","token_source":"env\|file"}` |
+| `user logout` | `{"logged_out":true}` (file cleared; env vars unchanged) |
 | `user follower` / `user following` | Page object (API has `total_count`) |
+
+OpenAPI PAT resolution: `CNBLOGS_TOKEN` > `~/.cnblogs/token`. Missing OpenAPI
+credentials for commands that need them → Auth (exit `3`) naming
+`CNBLOGS_TOKEN`. MetaWeblog token: `CNBLOGS_METAWEBLOG_TOKEN` > file field
+`metaweblog_token`; blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`.
+
+`user status` when authenticated (includes `UserInfo` fields, no secret):
+
+```json
+{
+  "authenticated": true,
+  "token_source": "env",
+  "user_id": "...",
+  "space_user_id": 1,
+  "account_id": 2,
+  "blog_id": 3,
+  "display_name": "Ada",
+  "face": "",
+  "avatar": "",
+  "seniority": "",
+  "blog_app": "ada",
+  "following_count": 4,
+  "follower_count": 5,
+  "is_vip": false,
+  "joined": "2020-01-01"
+}
+```
+
+`user status` when not authenticated (exit `0`):
+
+```json
+{
+  "authenticated": false,
+  "token_source": "none"
+}
+```
+
+`UserInfo` (login success):
 
 ```json
 {
