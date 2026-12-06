@@ -60,6 +60,10 @@ cnblogs category create 'Rust'
 
 cnblogs image upload ./shot.png --dry-run         # bits shown as "<N bytes>"
 cnblogs image upload ./shot.png                   # prints URL
+
+cnblogs post comment list 123 --page-size 20
+cnblogs post comment create 123 'thanks!' --dry-run
+cnblogs post comment create 123 'thanks!'
 ```
 
 ## Docs

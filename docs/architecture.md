@@ -126,6 +126,11 @@ lives in `auth/`, users still run `cnblogs user …`.
   **120s**, client-side max **10 MiB** (community-reported Cnblogs cap), and
   MIME from extension only (`png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`). Dry-run
   does not embed base64; `bits` is `"<N bytes>"`.
+- `post comment list` / `create` use OpenAPI
+  (`GET`/`POST /api/blogs/{blogApp}/posts/{postId}/comments`). `--name`
+  selects `blog_app` (else cache / `CNBLOGS_BLOG_APP`). Create supports
+  `--dry-run`. Hidden `post replay` remains as a deprecated alias of create
+  (stderr warning; removed in the next minor). No comment delete.
 
 ## Errors and exit codes
 

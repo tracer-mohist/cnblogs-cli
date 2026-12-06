@@ -73,6 +73,52 @@ pub(crate) struct PostShowJson {
     pub(crate) markdown: String,
 }
 
+/// One post comment from `OpenAPI` `GET …/posts/{id}/comments`.
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[serde(default)]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
+pub(crate) struct PostComment {
+    pub(crate) id: u64,
+    pub(crate) body: String,
+    pub(crate) author: String,
+    pub(crate) author_url: String,
+    pub(crate) face_url: String,
+    pub(crate) floor: u64,
+    #[serde(with = "crate::shared::rfc3339_or_naive")]
+    pub(crate) date_added: Timestamp,
+}
+
+impl PostComment {
+    pub(crate) fn into_format(self) -> String {
+        format!(
+            "#{floor} [{author}] {body} ({time}) [#{id}]",
+            floor = self.floor,
+            author = self.author.bright_cyan(),
+            body = self.body,
+            time = self.date_added,
+            id = self.id.bright_green(),
+        )
+    }
+}
+
+/// `OpenAPI` create-comment request body.
+#[derive(Debug, Serialize)]
+pub(crate) struct CreateCommentBody {
+    pub(crate) body: String,
+}
+
+/// JSON success when the create API returns a comment id.
+#[derive(Debug, Serialize)]
+pub(crate) struct CommentCreatedId {
+    pub(crate) id: u64,
+}
+
+/// JSON success when the create API returns no id (empty / opaque body).
+#[derive(Debug, Serialize)]
+pub(crate) struct CommentCreatedFlag {
+    pub(crate) created: bool,
+}
+
 pub(crate) struct PostContent {
     pub(crate) info: PostInfo,
     pub(crate) content: String,
@@ -125,5 +171,30 @@ mod tests {
         let date = v["post_date"].as_str().unwrap();
         assert!(date.contains("+08:00"), "{date}");
         assert!(date.starts_with("2025-11-27T11:32:00"), "{date}");
+    }
+
+    const COMMENT_JSON: &str = r#"[
+  {
+    "Id": 9,
+    "Body": "nice post",
+    "Author": "Ada",
+    "AuthorUrl": "https://www.cnblogs.com/ada",
+    "FaceUrl": "https://pic.cnblogs.com/face.png",
+    "Floor": 1,
+    "DateAdded": "2026-01-02T03:04:05"
+  }
+]"#;
+
+    #[test]
+    fn post_comment_json_is_snake_case_with_offset() {
+        let comments: Vec<PostComment> = serde_json::from_str(COMMENT_JSON).unwrap();
+        assert_eq!(comments[0].id, 9);
+        assert_eq!(comments[0].floor, 1);
+        let v = serde_json::to_value(&comments[0]).unwrap();
+        assert!(v.get("Id").is_none());
+        assert_eq!(v["body"], "nice post");
+        let date = v["date_added"].as_str().unwrap();
+        assert!(date.contains("+08:00"), "{date}");
+        assert!(date.starts_with("2026-01-02T03:04:05"), "{date}");
     }
 }

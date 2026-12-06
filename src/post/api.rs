@@ -1,7 +1,8 @@
 use serde::Serialize;
+use serde_json::Value;
 
-use super::model::PostInfo;
-use crate::shared::error::Result;
+use super::model::{CreateCommentBody, PostComment, PostInfo};
+use crate::shared::error::{Error, Result};
 use crate::shared::http::ApiClient;
 use crate::shared::urls::{BLOG_POST_PREFIX, POST_PREFIX};
 
@@ -18,34 +19,60 @@ pub(crate) async fn show_post_body(c: &ApiClient, id: u64) -> Result<String> {
     let url = format!("{BLOG_POST_PREFIX}/{id}/body");
     let text = c.get(url).text().await?;
     // API returns a JSON-encoded HTML string.
-    serde_json::from_str(&text).map_err(|err| crate::shared::error::Error::Decode(err.to_string()))
+    serde_json::from_str(&text).map_err(|err| Error::Decode(err.to_string()))
 }
 
-/// 获取指定 id 的随笔评论
+/// List comments for a post (`GET …/posts/{id}/comments`).
 pub(crate) async fn list_comments(
     c: &ApiClient,
     blog_app: &str,
-    id: u64,
+    post_id: u64,
     params: impl Serialize + Send + Sync,
-) -> Result<serde_json::Value> {
-    c.get(gen_comments_url(blog_app, id))
+) -> Result<Vec<PostComment>> {
+    c.get(comments_url(blog_app, post_id))
         .query(&params)
         .json_body()
         .await
 }
 
+/// Absolute `OpenAPI` comments URL (also used for dry-run `target`).
+pub(crate) fn comments_url(blog_app: &str, post_id: u64) -> String {
+    format!("{POST_PREFIX}/{blog_app}/posts/{post_id}/comments")
+}
+
+/// Create a post comment. Returns the new comment id when the API body includes one.
 pub(crate) async fn create_comment(
     c: &ApiClient,
     blog_app: &str,
-    id: u64,
-    params: impl Serialize + Send + Sync,
-) -> Result<u16> {
-    c.post(gen_comments_url(blog_app, id))
-        .json(&params)
-        .status()
-        .await
+    post_id: u64,
+    body: &str,
+) -> Result<Option<u64>> {
+    let payload = CreateCommentBody {
+        body: body.to_owned(),
+    };
+    let text = c
+        .post(comments_url(blog_app, post_id))
+        .json(&payload)
+        .text()
+        .await?;
+    Ok(parse_created_comment_id(&text))
 }
 
-fn gen_comments_url(blog_app: &str, id: u64) -> String {
-    format!("{POST_PREFIX}/{blog_app}/posts/{id}/comments")
+/// Best-effort parse of a create-comment response for a comment id.
+pub(crate) fn parse_created_comment_id(text: &str) -> Option<u64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(n) = trimmed.parse::<u64>() {
+        return Some(n);
+    }
+    let value: Value = serde_json::from_str(trimmed).ok()?;
+    if let Some(n) = value.as_u64() {
+        return Some(n);
+    }
+    value
+        .get("id")
+        .or_else(|| value.get("Id"))
+        .and_then(Value::as_u64)
 }

@@ -20,8 +20,67 @@ pub(crate) enum PostAction {
     /// Delete a post (`MetaWeblog`; requires `--yes`).
     Delete(DeleteArgs),
     List(ListArgs),
+    /// List or create post comments (`OpenAPI`).
+    Comment(CommentCommand),
+    /// Deprecated alias for `post comment create` (hidden; removed in the next minor).
+    #[command(hide = true)]
     Replay(ReplayArgs),
     Show(ShowArgs),
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CommentCommand {
+    #[clap(subcommand)]
+    pub(crate) action: CommentAction,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum CommentAction {
+    /// List comments for a post (`GET /api/blogs/{blogApp}/posts/{postId}/comments`).
+    List(CommentListArgs),
+    /// Create a comment on a post (`POST …/comments`).
+    Create(CommentCreateArgs),
+}
+
+#[derive(Debug, Args, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CommentListArgs {
+    /// Post id
+    #[serde(skip)]
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+
+    /// Blog app / blog name (`blog_app`); default from cache or `CNBLOGS_BLOG_APP`
+    #[serde(skip)]
+    #[arg(long = "name", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) name: Option<String>,
+
+    /// Page index (1-based)
+    #[arg(long = "page-index", default_value_t = 1)]
+    pub(crate) page_index: u64,
+
+    /// Page size (default 20)
+    #[arg(long = "page-size", default_value_t = 20)]
+    pub(crate) page_size: u64,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CommentCreateArgs {
+    /// Post id
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+
+    /// Comment body
+    #[arg(value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) body: String,
+
+    /// Blog app / blog name (`blog_app`); default from cache or `CNBLOGS_BLOG_APP`
+    #[arg(long = "name", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) name: Option<String>,
+
+    /// Print the `OpenAPI` request without sending it
+    #[arg(long = "dry-run")]
+    pub(crate) dry_run: bool,
 }
 
 /// Shared Markdown write options (CLI flags override front matter).
@@ -139,26 +198,22 @@ pub(crate) struct ShowArgs {
     pub(crate) page_size: u64,
 }
 
-/// 博文评论回复
-#[derive(Debug, Args, Serialize)]
+/// Deprecated `post replay` args (alias of `post comment create`).
+#[derive(Debug, Args)]
 pub(crate) struct ReplayArgs {
-    /// 评论内容，必传
-    #[serde(rename = "body")]
+    /// Comment body
     #[clap(value_parser = NonEmptyStringValueParser::new(), required = true)]
     pub(crate) content: String,
 
-    /// 随笔ID，必传
-    #[serde(skip)]
+    /// Post id
     #[arg(long, value_parser = validate_non_zero_id, required = true)]
     pub(crate) id: u64,
 
-    #[serde(skip)]
+    /// Blog app / blog name
     #[arg(
         long,
         value_name = "Blog name",
-        help = "博客名称，api接口的blog_app，默认当前用户，也可以指定。",
         value_parser = NonEmptyStringValueParser::new()
     )]
-    /// 回复博客园名称，不传为当前登录账号的博客名称。
     pub(crate) name: Option<String>,
 }
