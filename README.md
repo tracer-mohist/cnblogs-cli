@@ -53,6 +53,10 @@ cnblogs post create ./post.md --publish
 cnblogs post update 123 ./post.md --title 'New'   # keeps publish status
 cnblogs post update 123 ./post.md --draft         # unpublish to draft
 cnblogs post delete 123 --yes
+
+cnblogs category list                             # hides [Markdown] system markers
+cnblogs category create 'Rust' --dry-run
+cnblogs category create 'Rust'
 ```
 
 ## Docs

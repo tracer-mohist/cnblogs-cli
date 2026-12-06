@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `category list` / `category create` via MetaWeblog (`getCategories` /
+  `wp.newCategory`). List omits system markers such as `[Markdown]`; create
+  supports `--dry-run`.
 - `post create` / `post update` / `post delete` from local Markdown via
   MetaWeblog. YAML-subset front matter (`title` / `categories` / `tags` /
   `draft`); CLI flags override. **Create** defaults to draft unless

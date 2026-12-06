@@ -156,6 +156,34 @@ Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
 }
 ```
 
+## `category`
+
+| Command | Success shape |
+|---------|----------------|
+| `category list` | Array of `{"title":…,"id"?,"description"?}` |
+| `category create <name> …` | `{"id":…,"title":…}` |
+| create `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+
+Uses MetaWeblog. List drops system markers such as `[Markdown]` and
+`[发布至博客园首页]` (they are post flags, not user categories).
+
+```json
+[
+  {
+    "title": "[随笔分类]Rust",
+    "id": 42,
+    "description": "Rust notes"
+  }
+]
+```
+
+```json
+{
+  "id": 1536823,
+  "title": "Rust"
+}
+```
+
 ## `news` / `fav`
 
 | Command | Success shape |
