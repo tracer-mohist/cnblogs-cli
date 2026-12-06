@@ -6,7 +6,7 @@ use crate::{
     context::Context,
 };
 
-pub async fn endpoint(cmd: NewsCommand, ctx: &mut Context) -> Result<()> {
+pub(crate) async fn endpoint(cmd: NewsCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         NewsAction::List(arg) => handle_list(arg, ctx).await,
     }

@@ -1,5 +1,5 @@
 [package]
-name = "cnblogs_lib"
+name = "cnblogs"
 # Version is bumped by release-plz on the release PR; merging that PR tags vMAJOR.MINOR.PATCH.
 version = "0.3.0"
 description = "Headless, agent-first command line tool for Cnblogs (博客园)"
@@ -22,8 +22,8 @@ include = [
 ]
 
 [[bin]]
-name = "cnb"
-path = "src/bin/cnb.rs"
+name = "cnblogs"
+path = "src/main.rs"
 
 [dependencies]
 anstream = "1.0"

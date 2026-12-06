@@ -142,7 +142,7 @@ Notes:
 - First release PR after enabling release-plz: confirm it counts from `v0.3.0`
   (inherited tags exist) and that the new changelog section looks right; edit
   the release PR if needed before merging.
-- Archive name stays `cnb-<version>-<target>.zip`. Release jobs do not use
+- Archive name stays `cnblogs-<version>-<target>.zip`. Release jobs do not use
   rust-cache.
 
 ## Versioning

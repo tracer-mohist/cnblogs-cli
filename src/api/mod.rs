@@ -4,11 +4,11 @@
 //! 负责HTTP的调用，返回对应的response
 //!
 
-pub mod fav;
-pub mod ing;
-pub mod news;
-pub mod post;
-pub mod urls;
-pub mod user;
+pub(crate) mod fav;
+pub(crate) mod ing;
+pub(crate) mod news;
+pub(crate) mod post;
+pub(crate) mod urls;
+pub(crate) mod user;
 
-pub struct Client;
+pub(crate) struct Client;

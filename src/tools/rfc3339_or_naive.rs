@@ -6,14 +6,14 @@ use serde::{Deserialize, Deserializer, Serializer, de};
 
 use crate::tools::timer::civil_to_cnblogs_timestamp;
 
-pub fn serialize<S>(ts: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
+pub(crate) fn serialize<S>(ts: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
     serializer.serialize_str(&ts.to_string())
 }
 
-pub fn deserialize<'de, D>(deserializer: D) -> Result<Timestamp, D::Error>
+pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Timestamp, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -22,7 +22,7 @@ where
 }
 
 /// Parse an RFC 3339 instant, or a Cnblogs civil datetime in fixed UTC+8.
-pub fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, String> {
+pub(crate) fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, String> {
     if let Ok(ts) = s.parse::<Timestamp>() {
         return Ok(ts);
     }

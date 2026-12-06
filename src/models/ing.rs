@@ -11,24 +11,24 @@ use crate::{
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct IngInfo {
-    pub id: u64,
-    pub content: String,
-    pub is_private: bool,
-    pub is_lucky: bool,
-    pub comment_count: u64,
-    pub date_added: DateTime,
-    pub user_alias: String,
-    pub user_display_name: String,
-    pub user_icon_url: String,
-    pub user_id: u64,
-    pub user_guid: String,
-    pub send_from: u8,
-    pub icons: String,
+pub(crate) struct IngInfo {
+    pub(crate) id: u64,
+    pub(crate) content: String,
+    pub(crate) is_private: bool,
+    pub(crate) is_lucky: bool,
+    pub(crate) comment_count: u64,
+    pub(crate) date_added: DateTime,
+    pub(crate) user_alias: String,
+    pub(crate) user_display_name: String,
+    pub(crate) user_icon_url: String,
+    pub(crate) user_id: u64,
+    pub(crate) user_guid: String,
+    pub(crate) send_from: u8,
+    pub(crate) icons: String,
 }
 
 impl IngInfo {
-    pub fn format(self) -> Result<String> {
+    pub(crate) fn format(self) -> Result<String> {
         let content = self.content.extract_name()?;
         let icon_tag = self.icons.extract_tag()?;
         let time = self.date_added.as_time_age()?;
@@ -50,20 +50,20 @@ impl IngInfo {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct IngComment {
-    pub id: u64,
-    pub content: String,
-    pub date_added: DateTime,
-    pub status_id: u64,
-    pub user_alias: String,
-    pub user_display_name: String,
-    pub user_icon_url: String,
-    pub user_id: u64,
-    pub user_guid: String,
+pub(crate) struct IngComment {
+    pub(crate) id: u64,
+    pub(crate) content: String,
+    pub(crate) date_added: DateTime,
+    pub(crate) status_id: u64,
+    pub(crate) user_alias: String,
+    pub(crate) user_display_name: String,
+    pub(crate) user_icon_url: String,
+    pub(crate) user_id: u64,
+    pub(crate) user_guid: String,
 }
 
 impl IngComment {
-    pub fn format(self) -> Result<String> {
+    pub(crate) fn format(self) -> Result<String> {
         let content = self.content.extract_name()?;
         let time = self.date_added.as_time_age()?;
         Ok(format!(
@@ -78,14 +78,14 @@ impl IngComment {
 }
 
 #[derive(Debug, Serialize)]
-pub struct IngDetail {
+pub(crate) struct IngDetail {
     #[serde(flatten)]
-    pub status: IngInfo,
-    pub comments: Vec<IngComment>,
+    pub(crate) status: IngInfo,
+    pub(crate) comments: Vec<IngComment>,
 }
 
 impl IngDetail {
-    pub fn format(self) -> Result<String> {
+    pub(crate) fn format(self) -> Result<String> {
         let res = format!("{}\n", self.status.format()?);
 
         self.comments.into_iter().try_fold(res, |mut acc, x| {

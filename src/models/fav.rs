@@ -15,18 +15,18 @@ use crate::tools::timer::DateFormatExt;
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "PascalCase")]
 #[serde(default)]
-pub struct FavInfo {
-    pub wz_link_id: u64,
-    pub title: String,
-    pub link_url: String,
-    pub summary: Option<String>,
-    pub tags: Vec<String>,
-    pub date_added: DateTime,
-    pub from_c_n_blogs: bool,
+pub(crate) struct FavInfo {
+    pub(crate) wz_link_id: u64,
+    pub(crate) title: String,
+    pub(crate) link_url: String,
+    pub(crate) summary: Option<String>,
+    pub(crate) tags: Vec<String>,
+    pub(crate) date_added: DateTime,
+    pub(crate) from_c_n_blogs: bool,
 }
 
 impl FavInfo {
-    pub fn into_format(self) -> anyhow::Result<String> {
+    pub(crate) fn into_format(self) -> anyhow::Result<String> {
         Ok(format!(
             "{title}   [#{id}][收藏@ {date}]\n{link}\n",
             title = self.title.bold().cyan(),

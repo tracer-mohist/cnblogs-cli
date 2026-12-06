@@ -9,12 +9,12 @@ use anyhow::{Result, anyhow};
 use jiff::{Timestamp, ZonedDateTime, civil::DateTime, fmt::strtime, tz};
 
 /// Fixed +08:00 zone for Cnblogs local civil times (no tzdb lookup).
-pub fn cnblogs_time_zone() -> tz::TimeZone {
+pub(crate) fn cnblogs_time_zone() -> tz::TimeZone {
     tz::TimeZone::fixed(tz::offset(8))
 }
 
 /// Convert a Cnblogs civil datetime to an absolute instant via fixed +08:00.
-pub fn civil_to_cnblogs_timestamp(civil: DateTime) -> Result<Timestamp> {
+pub(crate) fn civil_to_cnblogs_timestamp(civil: DateTime) -> Result<Timestamp> {
     tz::offset(8)
         .to_timestamp(civil)
         .map_err(|err| anyhow!("invalid Cnblogs datetime {civil}: {err}"))
@@ -27,7 +27,7 @@ fn civil_to_cnblogs_zoned(civil: DateTime) -> Result<ZonedDateTime> {
     ))
 }
 
-pub trait DateFormatExt {
+pub(crate) trait DateFormatExt {
     fn as_time_age(&self) -> Result<String>;
 }
 
@@ -52,7 +52,7 @@ impl DateFormatExt for Timestamp {
 }
 
 /// Format `then` relative to `now` (both interpreted in the same zone).
-pub fn format_time_age(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
+pub(crate) fn format_time_age(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
     let year = now.year() - then.year();
     if year >= 1 {
         return format_calendar(then);

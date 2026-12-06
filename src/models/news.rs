@@ -6,21 +6,21 @@ use crate::tools::timer::DateFormatExt;
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "PascalCase")]
-pub struct NewsInfo {
-    pub id: u64,
-    pub title: String,
-    pub summary: String,
-    pub topic_id: u64,
-    pub topic_icon: Option<String>,
-    pub view_count: u64,
-    pub comment_count: u64,
-    pub digg_count: u64,
+pub(crate) struct NewsInfo {
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    pub(crate) summary: String,
+    pub(crate) topic_id: u64,
+    pub(crate) topic_icon: Option<String>,
+    pub(crate) view_count: u64,
+    pub(crate) comment_count: u64,
+    pub(crate) digg_count: u64,
     #[serde(with = "crate::tools::rfc3339_or_naive")]
-    pub date_added: Timestamp,
+    pub(crate) date_added: Timestamp,
 }
 
 impl NewsInfo {
-    pub fn into_format(self) -> anyhow::Result<String> {
+    pub(crate) fn into_format(self) -> anyhow::Result<String> {
         Ok(format!(
             "{title}\n{summary}\n[#{id}][posted@ {date}][浏览：{vc}][评论：{cc}][点赞：{dc}]\n",
             title = self.title.bold().cyan(),

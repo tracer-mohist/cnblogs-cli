@@ -13,7 +13,7 @@ use crate::context::config::Cache;
 use crate::tools::http::IntoNoParseResult;
 use crate::{api, models};
 
-pub async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> {
+pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         UserAction::Follower(arg) => handle_followers(ctx, arg).await,
         UserAction::Following(arg) => handle_following(ctx, arg).await,

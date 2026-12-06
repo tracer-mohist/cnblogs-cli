@@ -1,27 +1,27 @@
-pub mod fav;
-pub mod ing;
-pub mod news;
-pub mod post;
-pub mod user;
+pub(crate) mod fav;
+pub(crate) mod ing;
+pub(crate) mod news;
+pub(crate) mod post;
+pub(crate) mod user;
 
 use std::fmt;
 
 use clap::{Parser, Subcommand, ValueEnum};
 #[derive(Debug, Parser)]
 #[command(name = "cnblogs", about = "博客园CLI工具", version)]
-pub struct Cli {
+pub(crate) struct Cli {
     #[arg(long, short = 'j', default_value = "false", global = true)]
-    pub json: bool,
+    pub(crate) json: bool,
     #[arg(long, short = 'v', global = true, help = "显示详细信息")]
-    pub verbose: bool,
+    pub(crate) verbose: bool,
     #[arg(long, short = 's', global = true, default_value_t = Style::Pretty, help = "输出样式")]
-    pub style: Style,
+    pub(crate) style: Style,
     #[command(subcommand)]
-    pub commands: Commands,
+    pub(crate) commands: Commands,
 }
 
 #[derive(Debug, Subcommand)]
-pub enum Commands {
+pub(crate) enum Commands {
     User(user::UserCommand),
     Ing {
         #[command(subcommand)]
@@ -33,7 +33,7 @@ pub enum Commands {
 }
 
 #[derive(Clone, Debug, ValueEnum, PartialEq, Eq)]
-pub enum Style {
+pub(crate) enum Style {
     #[clap(name = "json", help = "JSON格式输出")]
     Json,
     #[clap(name = "pretty", help = "美化输出格式输出")]
@@ -65,7 +65,7 @@ fn validate_non_zero_id(s: &str) -> Result<u64, String> {
     }
 }
 
-pub fn validate_non_string(s: &str) -> Result<String, String> {
+pub(crate) fn validate_non_string(s: &str) -> Result<String, String> {
     let res = s
         .parse::<String>()
         .map_err(|_err| format!("'{s}' 不是有效的字符串"))?;

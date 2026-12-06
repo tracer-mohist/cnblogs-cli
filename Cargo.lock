@@ -206,7 +206,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cnblogs_lib"
+name = "cnblogs"
 version = "0.3.0"
 dependencies = [
  "anstream",

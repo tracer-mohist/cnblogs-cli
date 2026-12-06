@@ -1,31 +1,31 @@
-pub mod fav;
-pub mod ing;
-pub mod news;
-pub mod post;
-pub mod user;
+pub(crate) mod fav;
+pub(crate) mod ing;
+pub(crate) mod news;
+pub(crate) mod post;
+pub(crate) mod user;
 
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "PascalCase")]
-pub struct NoParseResult {
+pub(crate) struct NoParseResult {
     #[serde(skip)]
-    pub status_code: u16,
+    pub(crate) status_code: u16,
     #[serde(skip)]
-    pub is_success: bool,
-    // pub target_site: String,
-    pub message: String,
-    // pub data: String,
-    // pub inner_exception: String,
-    // pub help_link: String,
-    // pub source: String,
-    // pub h_result: u64,
-    // pub stack_trace: String,
+    pub(crate) is_success: bool,
+    // pub(crate) target_site: String,
+    pub(crate) message: String,
+    // pub(crate) data: String,
+    // pub(crate) inner_exception: String,
+    // pub(crate) help_link: String,
+    // pub(crate) source: String,
+    // pub(crate) h_result: u64,
+    // pub(crate) stack_trace: String,
 }
 
 impl NoParseResult {
-    pub fn into_format(self) -> String {
+    pub(crate) fn into_format(self) -> String {
         if self.is_success {
             format!(
                 "[{info}] {status_code}",

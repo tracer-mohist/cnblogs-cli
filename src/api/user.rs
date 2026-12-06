@@ -7,17 +7,17 @@ use crate::{
     tools::IntoAnyhowResult,
 };
 
-pub async fn raw_user_info(c: &Client) -> Result<Response> {
+pub(crate) async fn raw_user_info(c: &Client) -> Result<Response> {
     c.get(urls::USER).send().await.into_anyhow_result()
 }
 
-pub async fn user_info(c: &Client) -> Result<UserInfo> {
+pub(crate) async fn user_info(c: &Client) -> Result<UserInfo> {
     raw_user_info(c).await?.json().await.into_anyhow_result()
 }
 
 /// 获取用户粉丝列表的原始响应
 /// page - 分页参数，包含 pageIndex 和 pageSize
-pub async fn raw_user_followers(
+pub(crate) async fn raw_user_followers(
     c: &Client,
     page: impl serde::Serialize + Send + Sync,
 ) -> Result<Response> {
@@ -31,7 +31,7 @@ pub async fn raw_user_followers(
 /// 获取用户粉丝列表
 ///
 /// page - 分页参数，包含 pageIndex 和 pageSize
-pub async fn user_followers(
+pub(crate) async fn user_followers(
     c: &Client,
     page: impl serde::Serialize + Send + Sync,
 ) -> Result<UserFollow> {
@@ -44,7 +44,7 @@ pub async fn user_followers(
 
 /// 获取用户粉丝列表的原始响应
 /// page - 分页参数，包含 pageIndex 和 pageSize
-pub async fn raw_user_following(
+pub(crate) async fn raw_user_following(
     c: &Client,
     page: impl serde::Serialize + Send + Sync,
 ) -> Result<Response> {
@@ -58,7 +58,7 @@ pub async fn raw_user_following(
 /// 获取用户粉丝列表
 ///
 /// page - 分页参数，包含 pageIndex 和 pageSize
-pub async fn user_following(
+pub(crate) async fn user_following(
     c: &Client,
     page: impl serde::Serialize + Send + Sync,
 ) -> Result<UserFollow> {

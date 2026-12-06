@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Package and binary renamed to `cnblogs` (was lib `cnblogs_lib` + bin `cnb`);
+  crate is binary-only (`src/main.rs`). Release archives are
+  `cnblogs-<version>-<target>.zip`.
 - Upstream cnblogs/cli MIT text moved to `LICENSES/cnblogs/cli/LICENSE`
   (byte-identical rename into the `<owner>/<repo>/LICENSE` layout).
 - Tool and task entry unified on [mise](https://mise.jdx.dev); local and CI

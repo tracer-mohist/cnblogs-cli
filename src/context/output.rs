@@ -13,14 +13,14 @@ use anyhow::Result;
 use serde::Serialize;
 
 #[derive(Debug)]
-pub struct Terminal {
-    pub stdout: AutoStream<std::io::Stdout>,
-    pub stderr: AutoStream<std::io::Stderr>,
-    pub color_choice: ColorChoice,
+pub(crate) struct Terminal {
+    pub(crate) stdout: AutoStream<std::io::Stdout>,
+    pub(crate) stderr: AutoStream<std::io::Stderr>,
+    pub(crate) color_choice: ColorChoice,
 }
 
 impl Terminal {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let use_color = std::io::stdout().is_terminal();
 
         let color_choice = if use_color {
@@ -37,21 +37,21 @@ impl Terminal {
         }
     }
 
-    pub fn write(&mut self, msg: impl Display) -> Result<()> {
+    pub(crate) fn write(&mut self, msg: impl Display) -> Result<()> {
         Ok(write!(self.stdout, "{msg}")?)
     }
 
-    pub fn json(&mut self, msg: impl Display + Serialize) -> Result<()> {
+    pub(crate) fn json(&mut self, msg: impl Display + Serialize) -> Result<()> {
         Ok(writeln!(self.stdout, "{}", serde_json::to_string(&msg)?)?)
     }
 
     /// 打印信息（普通输出）
-    pub fn writeln(&mut self, message: impl Display) -> Result<()> {
+    pub(crate) fn writeln(&mut self, message: impl Display) -> Result<()> {
         Ok(writeln!(self.stdout, "{message}")?)
     }
 
     /// 清除当前行
-    pub fn clear_line(&mut self) -> Result<()> {
+    pub(crate) fn clear_line(&mut self) -> Result<()> {
         Ok(write!(self.stdout, "\r\x1b[K")?)
     }
 }
@@ -61,16 +61,16 @@ impl Default for Terminal {
         Self::new()
     }
 }
-pub const fn blue_style() -> Style {
+pub(crate) const fn blue_style() -> Style {
     Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue)))
 }
 
-pub const fn green_style() -> Style {
+pub(crate) const fn green_style() -> Style {
     Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)))
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Verbosity {
+pub(crate) enum Verbosity {
     Verbose,
     Normal,
     Qiuet,
