@@ -1,206 +1,35 @@
-**Languages:** [English](README.md) | [简体中文](README.zh-CN.md)
+# cnblogs-cli
 
-# Cnblogs' command line tool
- 
-[![ci](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml)
-[![release](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml)
+A hard fork of [cnblogs/cli](https://github.com/cnblogs/cli) for agents: one binary (`cnb`), machine-readable output, headless blog operations on [Cnblogs](https://www.cnblogs.com).
 
-Access and manage your cnblogs content directly form the command line.
+This repository stays a GitHub fork. Upstream changes land only as selective cherry-picks (upstream commit SHAs preserved). There is no full upstream sync. The project keeps evolving here unless upstream itself becomes complete enough for agents — then this fork freezes.
 
-## Features
+## Install
 
-- 📝 Manage Content: Create, view, and interact with posts, moments, and comments
-- 🔐 Secure Authentication: Personal Access Token (PAT) based authentication
-- ⚡ Fast & Lightweight: Built with Rust for optimal performance
-- 🔧 Cross-Platform: Available for Windows, macOS, and Linux
-- 📚 Intuitive Interface: Familiar CLI patterns and comprehensive help system
-
-## Installation
-
-### Download Pre-built Binaries (Recommended)
-
-Download the latest release for your platform from the [Releases page](https://github.com/tracer-mohist/cnblogs-cli/releases).
-
-#### Quick Install (macOS/Linux)
+Download a release for your platform from [Releases](https://github.com/tracer-mohist/cnblogs-cli/releases), or build from source:
 
 ```sh
-# Download and install cnb
-curl -fSL -O https://github.com/tracer-mohist/cnblogs-cli/releases/download/v$version/cnb-$version-$arch-$os.zip
-unzip -d . cnb-$version-$arch-$os.zip
-mv ./cnb ~/.local/bin/
-```
-
-### Build from Source
-
-Versions prior to 0.2.1 (inclusive) require a Rust nightly toolchain(channel=2026-01-10+), and versions after 0.2.1 switch to the stable toolchain (1.92+)
-
-If you have a Rust compilation environment locally, you can install or build it using Cargo.
-
-Cargo Install
-
-```sh
-# from repo main
-cargo install --git https://github.com/tracer-mohist/cnblogs-cli.git
-
-# Or local install
-# Clone repository
-git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
-
-cargo install --path ./cli --bin cnb
-```
-
-Build from Source
-
-```sh
-# Clone repository
-git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
-cd cli
-
-# Build release version
+git clone https://github.com/tracer-mohist/cnblogs-cli.git
+cd cnblogs-cli
 cargo build --release --bin cnb
-
-# The binary will be available at ./target/release/cnb
+# → target/release/cnb
 ```
 
-## Quick Start
-
-### 1. Get Your Personal Access Token
-
-1. Visit [https://account.cnblogs.com/settings/tokens](https://account.cnblogs.com/settings/tokens)
-2. Click "Generate New Token"
-3. Copy the generated token (you won't be able to see it again)
-
-### 2. Login
+## Use
 
 ```sh
-# login (recommended)
-cnb user login YOUR_PAT_TOKEN
-
-# Verify login status
-cnb user status
+cnb --help
 ```
 
-This will save your PAT to `~/.cnblogs/token`
+Put a personal access token in `~/.cnblogs/token` (see `cnb --help` for commands).
 
-If you want to log out, run `cnb user logout` or just remove `~/.cnblogs`.
+## Docs
 
-## Command Reference
-
-### Command Usage
-
-```sh
-cnb <command> <subcommand> [option] [arg]
-```
-
-### Available Commands
-
-| Command | Description      | Available Subcommands                       |
-|---------|------------------|---------------------------------------------|
-| `user`  | User module      | `login`, `logout`, `status`                 |
-| `ing`   | Moments module   | `create`, `delete`, `list`, `show`, `reply` |
-| `post`  | posts module     | `list`, `show`, `reply`                     |
-| `news`  | news module      | `list`                                      |
-| `fav`   | bookmarks module | `list`                                      |
-
-### Usage Examples
-
-It's time to enjoy cnblogs.
-
-Here are some simple examples:
-
-```sh
-# Check your post list
-cnb post list
-# Check your post
-cnb post show 114514
-
-# Show ing list
-cnb ing list
-cnb ing list my --page-index 1 --page-size 10
-
-# Publish ing
-cnb ing create 'Hello world!'
-cnb ing create 'Hello world!' --tag lucky
-
-# Comment to ing
-cnb  ing replay 'Awesome!' --id 114514
-```
-
-For more information, try `cnb --help` or `cnb help`.
-
-## Development
-
-See [docs/development.md](docs/development.md) for mise setup, tasks, checks, and release dry-run.
-
-## Project Structure
-
-```text
-cli/
-├── Cargo.lock
-├── Cargo.toml
-├── LICENSE
-├── README.md
-├── README.zh-CN.md
-├── docs/
-│   └── development.md            # mise env, tasks, release dry-run
-├── mise.toml
-├── mise.lock
-├── rust-fmt.toml
-├── rust-toolchain.toml
-├── scripts/                      # check and release scripts
-└── src
-    ├── api                       # CNBlogs API interaction module
-    │   ├── fav.rs                # Favorites/bookmarks API endpoints
-    │   ├── ing.rs                # Moments/statuses API endpoints
-    │   ├── mod.rs                # Module exports for API layer
-    │   ├── news.rs               # News API endpoints
-    │   ├── post.rs               # Blog posts API endpoints
-    │   ├── urls.rs               # URL generator for API request construction
-    │   └── user.rs               # User API endpoints (login, profile, etc.)
-    ├── bin                       # Binary entry point
-    │   └── cnb.rs                # CLI main executable (argument parsing and routing)
-    ├── commands                  # CLI command implementations
-    │   ├── fav.rs
-    │   ├── ing.rs
-    │   ├── mod.rs
-    │   ├── news.rs
-    │   ├── post.rs
-    │   └── user.rs
-    ├── context                   # Context management (configuration, state, output)
-    │   ├── config.rs             # Configuration file reading/writing and management
-    │   ├── mod.rs                # Context module exports
-    │   └── output.rs             # Output formatting control (JSON, table, text, etc.)
-    ├── display                   # Data display and formatting module
-    │   ├── ing.rs                # Moment data display formatting
-    │   └── mod.rs                # Display module exports
-    ├── lib.rs                    # Library crate root, exports public interfaces
-    ├── logic                     # Business logic layer (orchestrates operations)
-    │   ├── fav.rs
-    │   ├── ing.rs
-    │   ├── mod.rs
-    │   ├── news.rs
-    │   ├── post.rs
-    │   └── user.rs
-    ├── models                    # Data model definitions and formats
-    │   ├── fav.rs
-    │   ├── ing.rs
-    │   ├── mod.rs
-    │   ├── news.rs
-    │   ├── post.rs
-    │   └── user.rs
-    └── tools                     # Utility functions and extensions
-        ├── http.rs               # Extensions to reqwest.
-        ├── mod.rs
-        ├── strings.rs            # Extensions to String.
-        └── timer.rs              # Extensions to chrono.
-```
+- [Development](docs/development.md) — mise environment, checks, release
+- [Contributing](CONTRIBUTING.md) — fork policy, GitHub Flow, issues and PRs
+- [Changelog](CHANGELOG.md)
+- [Security](SECURITY.md)
 
 ## License
 
-[MIT](https://raw.githubusercontent.com/tracer-mohist/cnblogs-cli/main/LICENSE)
-
-## Feedback
-
-We’d love to hear your thoughts on this project. Feel free to drop us a note!
-
-[Issues](https://github.com/tracer-mohist/cnblogs-cli/issues)
+[MIT](LICENSE) © tracer-mohist. Upstream [cnblogs/cli](https://github.com/cnblogs/cli) remains MIT; its original license text is kept unchanged under [`LICENSES/cnblogs-cli-MIT.txt`](LICENSES/cnblogs-cli-MIT.txt).

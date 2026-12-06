@@ -4,7 +4,8 @@
 
 This project is under active development. Security fixes are applied on the
 default branch (`main`). Prefer the latest tagged release when binaries exist;
-fixes land on `main` and ship in the next patch tag.
+fixes land on `main` and ship in the next patch tag. See [CHANGELOG.md](CHANGELOG.md)
+for what each release covers.
 
 ## Reporting a vulnerability
 
@@ -37,5 +38,4 @@ Include:
 
 Ordinary Feature, Bug, and Maintenance propositions belong in
 [GitHub Issues](https://github.com/tracer-mohist/cnblogs-cli/issues) using the
-provided templates. See [docs/development.md](docs/development.md) for the
-local environment and checks.
+provided templates. See [CONTRIBUTING.md](CONTRIBUTING.md).

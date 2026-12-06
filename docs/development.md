@@ -1,6 +1,6 @@
 # Development
 
-This repository uses [mise](https://mise.jdx.dev) as the only tool and task entry. Rust’s version comes from `rust-toolchain.toml`. Other tools are pinned in `mise.toml` and locked in `mise.lock`.
+This repository uses [mise](https://mise.jdx.dev) as the only tool and task entry. Rust’s version comes from `rust-toolchain.toml`. Other tools are pinned in `mise.toml` and locked in `mise.lock`. Formatting follows rustfmt defaults.
 
 ## Enter the environment
 
@@ -106,18 +106,3 @@ mise run release:dry-run
 Archive name stays `cnb-<version>-<target>.zip`.
 
 Release jobs do not restore tool or Cargo caches.
-
-### Matrix dry-run proof
-
-No-publish matrix dry-run on pull request [#2](https://github.com/tracer-mohist/cnblogs-cli/pull/2):
-
-- First proof (pre permission split): commit `99675da`, [actions/runs/47660673337](https://github.com/tracer-mohist/cnblogs-cli/actions/runs/47660673337)
-- Read-only token proof: commit `6c3e721`, [actions/runs/47661648552](https://github.com/tracer-mohist/cnblogs-cli/actions/runs/47661648552)
-  - `prepare` and matrix jobs logged `Contents: read`
-  - `create-release` and the publish matrix were skipped
-  - Artifacts retained for every matrix target:
-    - `cnb-0.3.0-aarch64-apple-darwin`
-    - `cnb-0.3.0-x86_64-apple-darwin`
-    - `cnb-0.3.0-x86_64-unknown-linux-gnu`
-    - `cnb-0.3.0-x86_64-unknown-linux-musl`
-    - `cnb-0.3.0-x86_64-pc-windows-msvc`
