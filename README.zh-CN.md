@@ -17,13 +17,13 @@
 
 ### 下载预编译二进制文件（推荐）
 
-从[发布页面](https://github.com/cnblogs/cli/releases)下载适用于您平台的最新版本。
+从[发布页面](https://github.com/tracer-mohist/cnblogs-cli/releases)下载适用于您平台的最新版本。
 
 #### 快速安装（macOS/Linux）
 
 ```sh
 # 下载并安装 cnb
-curl -fSL -O https://github.com/cnblogs/cli/releases/download/v$version/cnb-$version-$arch-$os.zip
+curl -fSL -O https://github.com/tracer-mohist/cnblogs-cli/releases/download/v$version/cnb-$version-$arch-$os.zip
 unzip -d . cnb-$version-$arch-$os.zip
 mv ./cnb ~/.local/bin/
 ```
@@ -32,7 +32,7 @@ Windows PowerShell
 
 ```powershell
 # 下载并解压
-Invoke-WebRequest -Uri "https://github.com/cnblogs/cli/releases/latest/download/cnb-x86_64-pc-windows-msvc.zip" -OutFile "cnb.zip"
+Invoke-WebRequest -Uri "https://github.com/tracer-mohist/cnblogs-cli/releases/latest/download/cnb-x86_64-pc-windows-msvc.zip" -OutFile "cnb.zip"
 Expand-Archive -Path "cnb.zip" -DestinationPath "."
 # 将 cnb.exe 添加到 PATH 环境变量
 ```
@@ -45,11 +45,11 @@ Cargo安装
 
 ```sh
 # from repo main
-cargo install --git https://github.com/cnblogs/cli.git
+cargo install --git https://github.com/tracer-mohist/cnblogs-cli.git
 
 # Or local install
 # Clone repository
-git clone --depth 1 https://github.com/cnblogs/cli.git
+git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
 
 cargo install --path ./cli --bin cnb
 ```
@@ -58,7 +58,7 @@ cargo install --path ./cli --bin cnb
 
 ```sh
 # 克隆仓库
-git clone --depth 1 https://github.com/cnblogs/cli.git
+git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
 cd cli
 
 # 构建发布版本
@@ -198,10 +198,10 @@ cli/
 
 ## 许可证
 
-[MIT](https://raw.githubusercontent.com/cnblogs/cli/main/LICENSE)
+[MIT](https://raw.githubusercontent.com/tracer-mohist/cnblogs-cli/main/LICENSE)
 
 ## 反馈
 
 反馈我们十分期待你对本项目的看法，欢迎随时留言交流！
 
-[Issues](https://github.com/cnblogs/cli/issues)
+[Issues](https://github.com/tracer-mohist/cnblogs-cli/issues)

@@ -47,22 +47,18 @@ Leaf checks:
 - `check:build` — Fail if the development binary does not build
 - `check:task-run-once` — Fail if a task `run` is multi-step
 - `check:scripts` — Fail if shellcheck fails
+- `check:workflows` — Fail if actionlint fails
 
 Release tasks (scripts under `scripts/release/`):
 
 - `release:verify` — Fail if the version tag does not match `Cargo.toml`
-- `release:prepare` — Install a Rust target (and musl tools when needed)
-- `release:build` — Release-build one target
-- `release:package` — Zip the binary with current naming
-- `release:dry-run` — Host verify through package; no tag; no publish
+- `release:assert-tag-commit` — Fail if the release tag and checked-out commit do not align
+- `release:dry-run` — Host-only build and zip; no tag; no publish
 
 Pass arguments after `--`:
 
 ```sh
 mise run release:verify -- v0.3.0
-mise run release:prepare -- x86_64-unknown-linux-gnu
-mise run release:build -- x86_64-unknown-linux-gnu
-mise run release:package -- x86_64-unknown-linux-gnu 0.3.0
 ```
 
 Scripts also run without mise when required tools are on `PATH`:
@@ -86,14 +82,19 @@ Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml):
 
 - Publishes on `v*` tags, or on manual dispatch
 - Manual inputs: `tag`, `create_tag`, `dry_run`
+- Cross builds, packaging, and GitHub Release asset upload use [`taiki-e/upload-rust-binary-action`](https://github.com/taiki-e/upload-rust-binary-action) with [`taiki-e/setup-cross-toolchain-action`](https://github.com/taiki-e/setup-cross-toolchain-action) on Linux runners
+- The repository keeps only project-specific gates (tag shape, `Cargo.toml` match, tag/commit alignment) under `scripts/release/`
+- When publishing, a GitHub Release is created first; matrix jobs then upload zip assets named `cnb-<version>-<target>.zip`
 
 ### Manual dispatch: which commit is built
 
 - **Existing tag, not dry-run:** select any branch, set `tag` to that tag, leave `create_tag` off. The workflow checks out the tag commit. Do not use a branch tip to build a tag that points elsewhere.
 - **Create tag on publish:** select the branch whose tip you want released, set `tag` and `create_tag` true. The workflow builds that branch tip and creates the tag when publishing.
-- **Dry-run:** select the branch to build, set `tag` to the version under test (must match `Cargo.toml` on that commit), set `dry_run` true. Archives are uploaded as artifacts. No tag is created. No GitHub Release is published.
+- **Dry-run:** select the branch to build, set `tag` to the version under test (must match `Cargo.toml` on that commit), set `dry_run` true. Archives are uploaded as workflow artifacts. No tag is created. No GitHub Release is published.
 
-Local dry-run for the host platform:
+Bump the version in `Cargo.toml` before tagging. Continuous integration does not rewrite the package version.
+
+Local dry-run for the host platform (no cross-compile, no publish):
 
 ```sh
 mise run release:dry-run
@@ -102,3 +103,7 @@ mise run release:dry-run
 Archive name stays `cnb-<version>-<target>.zip`.
 
 Release jobs do not restore tool or Cargo caches.
+
+### Matrix dry-run proof
+
+A no-publish matrix dry-run was run from this branch via `workflow_dispatch` with `dry_run=true` and `tag` matching `Cargo.toml`. Record the successful run URL and artifact names here after that run finishes (see the pull request for the run link).

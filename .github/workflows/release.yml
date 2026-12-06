@@ -1,5 +1,6 @@
-# Cross-platform release build and publish.
-# Workflows only invoke mise tasks and scripts. Gate logic lives under scripts/.
+# Cross-platform release via community Actions.
+# Workflows check out, prepare the environment, and call mise tasks / scripts.
+# Build, package, and upload use taiki-e actions; project gates stay under scripts/.
 name: release
 
 on:
@@ -37,58 +38,34 @@ jobs:
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
-      sha: ${{ steps.resolve.outputs.sha }}
+      sha: ${{ steps.gate.outputs.sha }}
       dry_run: ${{ steps.resolve.outputs.dry_run }}
 
     steps:
-      - name: Resolve tag
-        id: resolve-tag
+      - name: Checkout workflow scripts
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve tag and dry-run
+        id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            TAG="$INPUT_TAG"
-            DRY_RUN="${INPUT_DRY_RUN:-false}"
-          else
-            TAG="$GITHUB_REF_NAME"
-            DRY_RUN="false"
-          fi
-          TAG="$(printf '%s' "$TAG" | tr -d '[:space:]')"
-          case "$TAG" in
-            v*) ;;
-            *) TAG="v$TAG" ;;
-          esac
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
-            echo "Invalid tag '$TAG'. Expected vMAJOR.MINOR.PATCH (optional pre-release suffix)."
-            exit 1
-          fi
-          VERSION="${TAG#v}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
-          echo "Resolved tag=$TAG version=$VERSION dry_run=$DRY_RUN"
+        run: bash scripts/release/resolve-inputs.sh
 
       - name: Ensure tag exists
-        if: steps.resolve-tag.outputs.dry_run != 'true' && (github.event_name != 'workflow_dispatch' || inputs.create_tag == false)
+        if: steps.resolve.outputs.dry_run != 'true' && (github.event_name != 'workflow_dispatch' || inputs.create_tag == false)
         env:
-          TAG: ${{ steps.resolve-tag.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" >/dev/null; then
-            echo "Tag ${TAG} does not exist. Push the tag first, or re-run with create_tag enabled on the intended branch."
-            exit 1
-          fi
+        run: bash scripts/release/require-remote-tag.sh ${{ steps.resolve.outputs.tag }}
 
-      - name: Checkout
+      - name: Checkout release commit
+        if: steps.resolve.outputs.dry_run != 'true' && (github.event_name != 'workflow_dispatch' || inputs.create_tag == false)
         uses: actions/checkout@v4
         with:
-          # Dry-run and create_tag build the selected branch commit.
-          # Building an existing tag checks out that tag.
-          ref: ${{ (steps.resolve-tag.outputs.dry_run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.create_tag)) && github.sha || steps.resolve-tag.outputs.tag }}
+          ref: ${{ steps.resolve.outputs.tag }}
           fetch-depth: 0
 
       - name: Setup mise
@@ -99,50 +76,43 @@ jobs:
           install: true
 
       - name: Verify tag matches Cargo.toml
-        id: resolve
+        run: mise run release:verify -- ${{ steps.resolve.outputs.tag }}
+
+      - name: Assert tag and commit alignment
+        id: gate
         env:
-          TAG: ${{ steps.resolve-tag.outputs.tag }}
-          VERSION: ${{ steps.resolve-tag.outputs.version }}
-          DRY_RUN: ${{ steps.resolve-tag.outputs.dry_run }}
-          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ steps.resolve.outputs.dry_run }}
           CREATE_TAG: ${{ inputs.create_tag }}
-        run: |
-          set -euo pipefail
-          bash scripts/release/verify-tag.sh "$TAG"
+          EVENT_NAME: ${{ github.event_name }}
+        run: mise run release:assert-tag-commit -- ${{ steps.resolve.outputs.tag }}
 
-          SHA="$(git rev-parse HEAD)"
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
-
-          if [ "$DRY_RUN" = "true" ]; then
-            echo "Dry-run: building commit $SHA without requiring or creating tag $TAG."
-            exit 0
-          fi
-
-          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
-            TAG_SHA="$(git rev-parse "${TAG}^{commit}")"
-            if [ "$TAG_SHA" != "$SHA" ]; then
-              echo "Tag $TAG points at $TAG_SHA, which differs from the checked-out commit $SHA."
-              exit 1
-            fi
-            echo "Tag $TAG already points at $SHA"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$CREATE_TAG" = "true" ]; then
-            echo "Tag $TAG does not exist yet; it will be created on $SHA when the release is published."
-          else
-            echo "Tag $TAG was not found after checkout."
-            exit 1
-          fi
+  create-release:
+    needs: prepare
+    if: needs.prepare.outputs.dry_run != 'true'
+    name: create-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+          fail_on_unmatched_files: false
 
   build-release:
-    needs: prepare
+    needs: [prepare, create-release]
+    if: |
+      always() &&
+      needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.dry_run == 'true' || needs.create-release.result == 'success')
     name: ${{ matrix.targets.alias }}
     runs-on: ${{ matrix.targets.os }}
     timeout-minutes: 45
     permissions:
-      contents: read
+      contents: write
 
     strategy:
       fail-fast: false
@@ -160,53 +130,32 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
 
-      - name: Setup mise
-        uses: jdx/mise-action@v5
+      - name: Install cross-compilation tools
+        if: startsWith(matrix.targets.os, 'ubuntu')
+        uses: taiki-e/setup-cross-toolchain-action@v1
         with:
-          version: 2026.12.3
-          cache: false
-          install: true
+          target: ${{ matrix.targets.target }}
+          runner: none
 
-      - name: Prepare target
-        shell: bash
-        run: mise run release:prepare -- ${{ matrix.targets.target }}
-
-      - name: Build release binary
-        shell: bash
-        run: mise run release:build -- ${{ matrix.targets.target }}
-
-      - name: Package archive
-        shell: bash
-        run: mise run release:package -- ${{ matrix.targets.target }} ${{ needs.prepare.outputs.version }}
+      - name: Build and upload binary
+        id: build
+        uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: cnb
+          target: ${{ matrix.targets.target }}
+          archive: cnb-${{ needs.prepare.outputs.version }}-$target
+          tar: none
+          zip: all
+          locked: true
+          dry-run: ${{ needs.prepare.outputs.dry_run == 'true' }}
+          dry-run-intended: ${{ needs.prepare.outputs.dry_run == 'true' }}
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+          token: ${{ github.token }}
 
       - name: Upload archive artifact
+        if: needs.prepare.outputs.dry_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
-          path: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.target }}.zip
+          path: ${{ steps.build.outputs.zip }}
           if-no-files-found: error
-
-  publish:
-    needs: [prepare, build-release]
-    if: needs.prepare.outputs.dry_run != 'true'
-    name: publish-release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download archives
-        uses: actions/download-artifact@v4
-        with:
-          pattern: cnb-${{ needs.prepare.outputs.version }}-*
-          path: dist
-          merge-multiple: true
-
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          target_commitish: ${{ needs.prepare.outputs.sha }}
-          files: dist/*
-          fail_on_unmatched_files: true
