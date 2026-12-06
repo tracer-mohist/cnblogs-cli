@@ -129,7 +129,25 @@ credentials for commands that need them → Auth (exit `3`) naming
 |---------|----------------|
 | `post list` | Array of posts |
 | `post show <id>` | `{"id":…,"markdown":"…"}` (+ metadata when available) |
+| `post create <file.md> …` | `{"id":…,"published":bool}` |
+| `post update <id> <file.md> …` | `{"id":…,"published":bool}` |
+| `post delete <id> --yes` | `{"id":…,"deleted":true}` |
 | `post replay …` | `{"id":<post_id>}` |
+| write `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+
+Create/update use MetaWeblog. **Create** defaults to draft (`published: false`)
+unless `--publish` (or front matter `draft: false`). **Update** keeps the
+existing publish status when unspecified (resolved via `getPost`); dry-run
+shows `body.publish` as `"unchanged"` in that case. Delete without `--yes` →
+Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
+`draft` only (see architecture docs).
+
+```json
+{
+  "id": 19276632,
+  "published": false
+}
+```
 
 ```json
 {

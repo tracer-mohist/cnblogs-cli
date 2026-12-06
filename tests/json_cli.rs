@@ -43,6 +43,41 @@ fn json_status_unauthenticated_is_authenticated_false() {
 }
 
 #[test]
+fn post_delete_without_yes_is_usage_exit_2() {
+    let bin = env!("CARGO_BIN_EXE_cnblogs");
+    let home = std::env::temp_dir().join(format!(
+        "cnblogs-delete-home-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    drop(std::fs::remove_dir_all(&home));
+    std::fs::create_dir_all(&home).expect("temp home");
+
+    let output = Command::new(bin)
+        .args(["--json", "post", "delete", "1"])
+        .env("HOME", &home)
+        .env_remove("CNBLOGS_TOKEN")
+        .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
+        .env_remove("CNBLOGS_BLOG_APP")
+        .output()
+        .expect("spawn cnblogs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"");
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stderr).expect("stderr must be JSON");
+    assert_eq!(value["error"]["code"], "usage");
+    drop(std::fs::remove_dir_all(&home));
+}
+
+#[test]
 fn json_usage_error_has_empty_stdout_and_json_stderr() {
     let bin = env!("CARGO_BIN_EXE_cnblogs");
     let output = Command::new(bin)

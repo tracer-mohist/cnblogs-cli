@@ -106,6 +106,17 @@ lives in `auth/`, users still run `cnblogs user …`.
 - Write helpers (`shared/write_guard.rs`): `--dry-run` emits
   `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
   ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.
+- `post create` / `update` / `delete` use MetaWeblog. Markdown files may start
+  with a **YAML subset** front matter (`---` … `---`): only `title`,
+  `categories`, `tags`, `draft` (strings / string lists / bool). No nested
+  maps, numbers-as-numbers, or full YAML. CLI `--title` / `--category` /
+  `--tag` / `--draft`|`--publish` override front matter. **Create** defaults
+  to draft (`publish=false`) unless `--publish` (or `draft: false` in FM).
+  **Update** keeps the server publish status when unspecified: it calls
+  `metaWeblog.getPost` and reads `post_status` / `publish`-like fields; if
+  those are missing, Usage exit `2` asks for `--draft` or `--publish`. Dry-run
+  never calls `getPost`; unspecified publish is emitted as `"unchanged"`.
+  Bodies are sent with category `[Markdown]`.
 
 ## Errors and exit codes
 
