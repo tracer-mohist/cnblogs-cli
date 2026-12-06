@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use thiserror::Error;
 
-/// Alias used across the crate once call sites migrate off bare `anyhow`.
+/// Result alias for the CLI error type.
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
 /// Stable error kinds for the agent-facing CLI contract.
@@ -28,7 +28,7 @@ pub(crate) enum Error {
     #[error("{0}")]
     NotFound(String),
 
-    /// Other HTTP/business failures, or as-yet-unclassified `anyhow` errors.
+    /// Other HTTP/business failures (including transport with `status: None`).
     #[error("{message}")]
     Api {
         message: String,
@@ -58,17 +58,6 @@ impl Error {
 
     pub(crate) fn process_exit_code(&self) -> ExitCode {
         ExitCode::from(self.exit_code())
-    }
-}
-
-impl From<anyhow::Error> for Error {
-    fn from(err: anyhow::Error) -> Self {
-        // Catch-all: unclassified anyhow → Api (exit 5).
-        // `{err:#}` keeps the full context chain for stderr.
-        Self::Api {
-            message: format!("{err:#}"),
-            status: None,
-        }
     }
 }
 
@@ -131,27 +120,5 @@ mod tests {
     #[test]
     fn exit_code_decode() {
         assert_eq!(Error::Decode("x".into()).exit_code(), 7);
-    }
-
-    #[test]
-    fn anyhow_maps_to_api_catch_all() {
-        let err = Error::from(anyhow::anyhow!("opaque"));
-        assert_eq!(err.exit_code(), 5);
-        assert!(matches!(err, Error::Api { status: None, .. }));
-    }
-
-    #[test]
-    fn anyhow_preserves_context_chain() {
-        let err = Error::from(anyhow::anyhow!("root").context("outer"));
-        match err {
-            Error::Api {
-                message,
-                status: None,
-            } => {
-                assert!(message.contains("outer"), "{message}");
-                assert!(message.contains("root"), "{message}");
-            }
-            other => panic!("expected Api catch-all, got {other:?}"),
-        }
     }
 }

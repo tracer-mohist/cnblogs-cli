@@ -84,11 +84,9 @@ lives in `auth/`, users still run `cnblogs user …`.
 
 ## Errors and exit codes
 
-- Typed errors via `thiserror` in `shared/error.rs`.
+- Typed errors via `thiserror` in `shared/error.rs` (`shared::error::Result`).
 - `main` maps `Error` → process exit code; human-mode messages go to **stderr**
-  only. JSON error bodies are series PR 4.
-- `anyhow` may still appear outside HTTP until a final `chore` PR removes it;
-  unclassified `anyhow::Error` values become `Error::Api` (exit 5).
+  only. JSON error bodies use the `--json` contract in [json.md](json.md).
 - Exit codes (SemVer surface; clap usage failures also exit `2`):
 
 | Kind | Code |
@@ -144,6 +142,6 @@ Human `post show` prints plain Markdown text from `html_to_markdown` (no
 | 3 | `refactor: centralize HTTP client` | Shared `ApiClient`; default 30s request timeout; no retries |
 | 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style`; see [json.md](json.md) |
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown; clap `--json` usage errors |
-| 6 | `chore: remove anyhow after error migration` | Dependency cleanup only |
+| 6 | `chore: drop anyhow` | Dependency cleanup only |
 
 Do not merge or edit the open release-plz release PR as part of this series.
