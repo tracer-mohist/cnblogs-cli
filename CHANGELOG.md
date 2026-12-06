@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- HTTP goes through a single `ApiClient` in `shared/http.rs` (Bearer +
+  `authorization-type: pat`, `https_only`, connect timeout 10s). Default
+  **total request timeout is now 30s** (previously unset / no overall limit);
+  individual requests can override. Non-2xx map to Auth / NotFound / Api;
+  transport errors are Api without status.
 - Typed CLI errors (`thiserror` in `shared/error.rs`) with stable process exit
   codes: usage `2`, auth `3`, not found `4`, other API/business `5`, I/O `6`,
   decode `7`, panic `101` (see [docs/architecture.md](docs/architecture.md)).

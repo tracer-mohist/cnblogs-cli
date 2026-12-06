@@ -68,15 +68,18 @@ lives in `auth/`, users still run `cnblogs user …`.
 
 ## HTTP (`shared/http.rs`)
 
-`ApiClient` wraps `reqwest::Client`:
+`ApiClient` wraps `reqwest::Client` (the **only** place that builds one):
 
 - Bases: OpenAPI `https://api.cnblogs.com/api` (and blog-backend constants if
-  still needed).
+  still needed). Domain `api` modules call through `ApiClient` only.
 - Auth headers when a token is present: `Authorization: Bearer …` and
   `authorization-type: pat` (unchanged).
 - Default **connect** timeout: 10s; default **total request** timeout: 30s.
-- Per-request timeout override must be possible (e.g. future image upload).
-- Non-2xx → typed `Error::Api { status, message }` once errors exist.
+- Per-request timeout override via `ApiRequestBuilder::timeout`.
+- Non-2xx mapping: `401`/`403` → `Error::Auth`, `404` → `Error::NotFound`,
+  else `Error::Api { status, message }`. Message prefers JSON `message` /
+  `Message`; otherwise the status reason phrase. Transport/timeout failures →
+  `Error::Api { status: None }`; body decode failures → `Error::Decode`.
 - **No automatic retries** (CLI is single-shot; writes are not idempotent).
 
 ## Errors and exit codes
@@ -84,7 +87,7 @@ lives in `auth/`, users still run `cnblogs user …`.
 - Typed errors via `thiserror` in `shared/error.rs`.
 - `main` maps `Error` → process exit code; human-mode messages go to **stderr**
   only. JSON error bodies are series PR 4.
-- `anyhow` remains inside HTTP/`api` helpers until a final `chore` PR removes it;
+- `anyhow` may still appear outside HTTP until a final `chore` PR removes it;
   unclassified `anyhow::Error` values become `Error::Api` (exit 5).
 - Exit codes (SemVer surface; clap usage failures also exit `2`):
 
@@ -136,7 +139,7 @@ Drop `termimad`. Human `post show` prints Markdown text from
 |---|--------|----------|
 | 1 | `refactor: introduce shared and fractal domain layout` | **No** CLI/output changes (this document lands here) |
 | 2 | `refactor: add typed errors and exit codes` | Stable exit codes (this document’s table; scripts may see fewer generic `1`s) |
-| 3 | `refactor: centralize HTTP client` | Shared client; default 30s request timeout; no retries |
+| 3 | `refactor: centralize HTTP client` | Shared `ApiClient`; default 30s request timeout; no retries |
 | 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style` |
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown |
 | 6 | `chore: remove anyhow after error migration` | Dependency cleanup only |

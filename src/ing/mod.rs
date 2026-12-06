@@ -8,9 +8,10 @@ pub(crate) mod format;
 pub(crate) mod model;
 pub(crate) mod strings;
 
+use owo_colors::OwoColorize;
+
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
-use crate::shared::http::IntoNoParseResult;
 
 use self::command::{
     IngAction, IngContent, IngDelete, IngListArg, IngReplayContent, IngShowDetail,
@@ -71,39 +72,28 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
 
 /// 删除实现
 async fn handle_delete_action(action: IngDelete, ctx: &mut Context) -> Result<()> {
-    let a = if let Some(cid) = action.comment_id {
-        api::raw_delete_status_comment(&ctx.client, action.id, cid)
-            .await?
-            .into_no_parse_result()
-            .await?
+    let status = if let Some(cid) = action.comment_id {
+        api::delete_status_comment(&ctx.client, action.id, cid).await?
     } else {
-        api::raw_delete_status(&ctx.client, action.id)
-            .await?
-            .into_no_parse_result()
-            .await?
+        api::delete_status(&ctx.client, action.id).await?
     };
-    ctx.terminal.writeln(a.into_success_line()?)
+    ctx.terminal
+        .writeln(format!("[{}] {status}", "Ok".bright_green()))
 }
 
 /// 发布闪存实现
 async fn handle_create_action(action: IngContent, ctx: &mut Context) -> Result<()> {
     action.validate()?;
-    let a = api::raw_create_status(&ctx.client, action.to_json())
-        .await?
-        .into_no_parse_result()
-        .await?;
-
-    ctx.terminal.writeln(a.into_success_line()?)
+    let status = api::create_status(&ctx.client, action.to_json()).await?;
+    ctx.terminal
+        .writeln(format!("[{}] {status}", "Ok".bright_green()))
 }
 
 /// 回复功能实现
 async fn handle_replay_action(action: IngReplayContent, ctx: &mut Context) -> Result<()> {
-    let a = api::raw_create_comment(&ctx.client, action.id, action.content)
-        .await?
-        .into_no_parse_result()
-        .await?;
-
-    ctx.terminal.writeln(a.into_success_line()?)
+    let status = api::create_comment(&ctx.client, action.id, action.content).await?;
+    ctx.terminal
+        .writeln(format!("[{}] {status}", "Ok".bright_green()))
 }
 
 /// 处理单条展示信息

@@ -7,13 +7,11 @@ pub(crate) mod command;
 pub(crate) mod model;
 
 use owo_colors::OwoColorize;
-use reqwest::header::{AUTHORIZATION, HeaderMap};
-use reqwest::{ClientBuilder, StatusCode};
 
 use crate::shared::config::Cache;
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
-use crate::shared::http::IntoNoParseResult;
+use crate::shared::http::ApiClient;
 
 use self::command::{FollowArg, UserAction, UserCommand};
 
@@ -29,45 +27,24 @@ pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> 
 }
 
 async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
-    let header_value = format!("Bearer {token}");
-    let mut header = HeaderMap::new();
-    header.insert(
-        AUTHORIZATION,
-        header_value
-            .parse()
-            .map_err(|err| Error::Auth(format!("invalid Authorization header: {err}")))?,
-    );
+    let client = ApiClient::new(Some(&token))?;
+    let user = match api::user_info(&client).await {
+        Ok(user) => user,
+        Err(Error::Auth(_)) => {
+            return Err(Error::Auth(format!(
+                "Token `{token}`错误。请输入正确的token。"
+            )));
+        }
+        Err(err) => return Err(err),
+    };
 
-    let client = ClientBuilder::new()
-        .default_headers(header)
-        .build()
-        .map_err(|err| Error::from(anyhow::Error::from(err)))?;
-    let resp = api::raw_user_info(&client).await?;
+    let name = user.display_name.clone();
+    let mut c: Cache = user.into();
+    c.token = token;
+    ctx.save_cache(&c)?;
 
-    if resp.status() == StatusCode::UNAUTHORIZED {
-        return Err(Error::Auth(format!(
-            "Token `{token}`错误。请输入正确的token。"
-        )));
-    }
-
-    if resp.status().is_success() {
-        let p = resp
-            .json::<model::UserInfo>()
-            .await
-            .map_err(|err| Error::from(anyhow::Error::from(err)))?;
-        let name = p.display_name.clone();
-
-        let mut c: Cache = p.into();
-        c.token = token;
-        ctx.save_cache(&c)?;
-
-        ctx.terminal
-            .writeln(format!("🎉 欢迎，{}！", name.bright_green()))?;
-    } else {
-        let r = resp.into_no_parse_result().await?;
-        return Err(r.into_api_error());
-    }
-    Ok(())
+    ctx.terminal
+        .writeln(format!("🎉 欢迎，{}！", name.bright_green()))
 }
 
 fn handle_print_token(ctx: &mut Context) -> Result<()> {

@@ -1,25 +1,391 @@
-use anyhow::Result;
-use reqwest::Response;
+//! Shared HTTP client for Cnblogs API calls.
+//!
+//! This module is the **only** place that builds a `reqwest::Client`. Domain
+//! `api` modules issue requests through [`ApiClient`].
 
-use crate::shared::no_parse::NoParseResult;
+use std::time::Duration;
 
-pub(crate) trait IntoNoParseResult {
-    async fn into_no_parse_result(self) -> Result<NoParseResult>;
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::{Client, ClientBuilder, Method, RequestBuilder, Response, StatusCode};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+use crate::shared::error::{Error, Result};
+
+/// Default TCP connect timeout.
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Default total request timeout (overridable per request).
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Wrapper around `reqwest::Client` with auth defaults and typed error mapping.
+#[derive(Debug, Clone)]
+pub(crate) struct ApiClient {
+    client: Client,
 }
 
-impl IntoNoParseResult for Response {
-    async fn into_no_parse_result(self) -> Result<NoParseResult> {
-        let mut res = NoParseResult::default();
-        if self.status().is_success() {
-            res.status_code = self.status().as_u16();
-            res.is_success = self.status().is_success();
-        } else {
-            let status = self.status();
-            res = self.json().await?;
-            res.status_code = status.as_u16();
-            res.is_success = status.is_success();
+impl ApiClient {
+    /// Production client: `https_only`, 10s connect / 30s request timeouts.
+    pub(crate) fn new(token: Option<&str>) -> Result<Self> {
+        ApiClientBuilder::new().token(token).build()
+    }
+
+    pub(crate) fn builder() -> ApiClientBuilder {
+        ApiClientBuilder::new()
+    }
+
+    pub(crate) fn get(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
+        ApiRequestBuilder {
+            builder: self.client.request(Method::GET, url.as_ref()),
+        }
+    }
+
+    pub(crate) fn post(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
+        ApiRequestBuilder {
+            builder: self.client.request(Method::POST, url.as_ref()),
+        }
+    }
+
+    pub(crate) fn delete(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
+        ApiRequestBuilder {
+            builder: self.client.request(Method::DELETE, url.as_ref()),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ApiClientBuilder {
+    token: Option<String>,
+    https_only: bool,
+    connect_timeout: Duration,
+    request_timeout: Duration,
+}
+
+impl ApiClientBuilder {
+    pub(crate) fn new() -> Self {
+        Self {
+            token: None,
+            https_only: true,
+            connect_timeout: CONNECT_TIMEOUT,
+            request_timeout: REQUEST_TIMEOUT,
+        }
+    }
+
+    pub(crate) fn token(mut self, token: Option<&str>) -> Self {
+        self.token = token
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned);
+        self
+    }
+
+    pub(crate) fn https_only(mut self, https_only: bool) -> Self {
+        self.https_only = https_only;
+        self
+    }
+
+    pub(crate) fn connect_timeout(mut self, connect_timeout: Duration) -> Self {
+        self.connect_timeout = connect_timeout;
+        self
+    }
+
+    pub(crate) fn request_timeout(mut self, request_timeout: Duration) -> Self {
+        self.request_timeout = request_timeout;
+        self
+    }
+
+    pub(crate) fn build(self) -> Result<ApiClient> {
+        let mut headers = HeaderMap::new();
+        if let Some(token) = &self.token {
+            let value = format!("Bearer {token}");
+            headers.insert(
+                AUTHORIZATION,
+                HeaderValue::from_str(&value)
+                    .map_err(|err| Error::Auth(format!("invalid Authorization header: {err}")))?,
+            );
+            headers.insert("authorization-type", HeaderValue::from_static("pat"));
         }
 
-        Ok(res)
+        let client = ClientBuilder::new()
+            .default_headers(headers)
+            .connect_timeout(self.connect_timeout)
+            .timeout(self.request_timeout)
+            .https_only(self.https_only)
+            .build()
+            .map_err(map_reqwest_error)?;
+
+        Ok(ApiClient { client })
+    }
+}
+
+/// Fluent request builder that maps non-2xx and transport failures to [`Error`].
+pub(crate) struct ApiRequestBuilder {
+    builder: RequestBuilder,
+}
+
+impl ApiRequestBuilder {
+    pub(crate) fn query<T: Serialize + ?Sized>(mut self, query: &T) -> Self {
+        self.builder = self.builder.query(query);
+        self
+    }
+
+    pub(crate) fn json<T: Serialize + ?Sized>(mut self, json: &T) -> Self {
+        self.builder = self.builder.json(json);
+        self
+    }
+
+    /// Override the client-level total request timeout for this call only.
+    pub(crate) fn timeout(mut self, timeout: Duration) -> Self {
+        self.builder = self.builder.timeout(timeout);
+        self
+    }
+
+    /// Send and require 2xx; return the raw [`Response`].
+    pub(crate) async fn send(self) -> Result<Response> {
+        let resp = self.builder.send().await.map_err(map_reqwest_error)?;
+        ensure_success(resp).await
+    }
+
+    /// Send, require 2xx, deserialize JSON body.
+    pub(crate) async fn json_body<T: DeserializeOwned>(self) -> Result<T> {
+        let resp = self.send().await?;
+        resp.json::<T>().await.map_err(map_reqwest_error)
+    }
+
+    /// Send, require 2xx, return response text.
+    pub(crate) async fn text(self) -> Result<String> {
+        let resp = self.send().await?;
+        resp.text().await.map_err(map_reqwest_error)
+    }
+
+    /// Send, require 2xx, return the HTTP status code (for write acknowledgements).
+    pub(crate) async fn status(self) -> Result<u16> {
+        let resp = self.send().await?;
+        Ok(resp.status().as_u16())
+    }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "adapter for Result::map_err; ownership matches reqwest::Error"
+)]
+fn map_reqwest_error(err: reqwest::Error) -> Error {
+    if err.is_decode() {
+        return Error::Decode(err.to_string());
+    }
+    Error::Api {
+        message: err.to_string(),
+        status: None,
+    }
+}
+
+async fn ensure_success(resp: Response) -> Result<Response> {
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(resp);
+    }
+
+    let code = status.as_u16();
+    let message = error_message(resp, status).await;
+    match code {
+        401 | 403 => Err(Error::Auth(message)),
+        404 => Err(Error::NotFound(message)),
+        _ => Err(Error::Api {
+            message,
+            status: Some(code),
+        }),
+    }
+}
+
+async fn error_message(resp: Response, status: StatusCode) -> String {
+    let code = status.as_u16();
+    let Ok(text) = resp.text().await else {
+        return status_text(status, code);
+    };
+
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(message) = value
+            .get("message")
+            .or_else(|| value.get("Message"))
+            .and_then(|v| v.as_str())
+        && !message.is_empty()
+    {
+        return message.to_owned();
+    }
+
+    status_text(status, code)
+}
+
+fn status_text(status: StatusCode, code: u16) -> String {
+    status
+        .canonical_reason()
+        .map_or_else(|| format!("HTTP {code}"), str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    async fn spawn_http_server(
+        status_line: &'static str,
+        body: &'static str,
+        hold: Option<Duration>,
+    ) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0_u8; 8192];
+            let mut total = Vec::new();
+            // Drain request headers (stop at blank line).
+            loop {
+                if total.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+                let n = match stream.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                total.extend_from_slice(&buf[..n]);
+                if total.len() > 64 * 1024 {
+                    break;
+                }
+            }
+
+            if let Some(delay) = hold {
+                tokio::time::sleep(delay).await;
+                return;
+            }
+
+            let response = format!(
+                "{status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(response.as_bytes()).await);
+            drop(stream.shutdown().await);
+        });
+
+        format!("http://{addr}/")
+    }
+
+    fn test_client(request_timeout: Duration) -> ApiClient {
+        ApiClient::builder()
+            .https_only(false)
+            .request_timeout(request_timeout)
+            .connect_timeout(Duration::from_secs(2))
+            .build()
+            .unwrap()
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct SampleUser {
+        display_name: String,
+    }
+
+    #[tokio::test]
+    async fn success_200_json() {
+        let base = spawn_http_server(
+            "HTTP/1.1 200 OK",
+            r#"{"DisplayName":"alice","SpaceUserId":1}"#,
+            None,
+        )
+        .await;
+        let client = test_client(Duration::from_secs(2));
+        let sample: SampleUser = client.get(base).json_body().await.unwrap();
+        assert_eq!(sample.display_name, "alice");
+    }
+
+    #[tokio::test]
+    async fn maps_401_to_auth_with_message() {
+        let base = spawn_http_server(
+            "HTTP/1.1 401 Unauthorized",
+            r#"{"Message":"bad token"}"#,
+            None,
+        )
+        .await;
+        let client = test_client(Duration::from_secs(2));
+        let err = client.get(base).status().await.unwrap_err();
+        match err {
+            Error::Auth(message) => assert_eq!(message, "bad token"),
+            other => panic!("expected Auth, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn maps_404_to_not_found() {
+        let base = spawn_http_server("HTTP/1.1 404 Not Found", "{}", None).await;
+        let client = test_client(Duration::from_secs(2));
+        let err = client.get(base).status().await.unwrap_err();
+        match err {
+            Error::NotFound(message) => assert_eq!(message, "Not Found"),
+            other => panic!("expected NotFound, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn maps_500_with_message_to_api() {
+        let base = spawn_http_server(
+            "HTTP/1.1 500 Internal Server Error",
+            r#"{"message":"boom"}"#,
+            None,
+        )
+        .await;
+        let client = test_client(Duration::from_secs(2));
+        let err = client.get(base).status().await.unwrap_err();
+        match err {
+            Error::Api {
+                message,
+                status: Some(500),
+            } => assert_eq!(message, "boom"),
+            other => panic!("expected Api 500, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn timeout_maps_to_api_without_status() {
+        let base = spawn_http_server("HTTP/1.1 200 OK", "{}", Some(Duration::from_secs(5))).await;
+        let client = test_client(Duration::from_millis(80));
+        let err = client.get(base).status().await.unwrap_err();
+        // Transport/timeout failures have no HTTP status (reqwest phrasing varies).
+        assert!(
+            matches!(err, Error::Api { status: None, .. }),
+            "expected Api without status (timeout), got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn per_request_timeout_override() {
+        let base =
+            spawn_http_server("HTTP/1.1 200 OK", "{}", Some(Duration::from_millis(80))).await;
+        // Client default is generous; per-request timeout is short.
+        let client = test_client(Duration::from_secs(5));
+        let err = client
+            .get(base)
+            .timeout(Duration::from_millis(20))
+            .status()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Api { status: None, .. }));
+    }
+
+    #[test]
+    fn production_builder_builds_with_token() {
+        ApiClient::builder().token(Some("tok")).build().unwrap();
+    }
+
+    #[test]
+    fn invalid_token_header_is_auth_error() {
+        // Control character inside the token is rejected by HeaderValue.
+        let err = ApiClient::builder()
+            .token(Some("bad\ntoken"))
+            .build()
+            .unwrap_err();
+        assert!(matches!(err, Error::Auth(_)));
     }
 }
