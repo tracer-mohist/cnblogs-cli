@@ -3,7 +3,6 @@ pub(crate) mod command;
 pub(crate) mod model;
 
 use owo_colors::OwoColorize;
-use termimad::MadSkin;
 
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
@@ -61,9 +60,11 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
             markdown: md,
         });
     }
-    let mds = MadSkin::default_light();
-    mds.write_text_on(&mut ctx.terminal.stdout, &md)
-        .map_err(|err| Error::Io(err.to_string()))?;
+    // Human mode: plain Markdown on stdout (no termimad).
+    ctx.terminal.write(&md)?;
+    if !md.ends_with('\n') {
+        ctx.terminal.writeln("")?;
+    }
     Ok(())
 }
 

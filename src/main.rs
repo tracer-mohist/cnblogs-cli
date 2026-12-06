@@ -29,11 +29,14 @@ use clap::Parser;
 
 use cli::{Cli, Commands};
 use shared::context::Context;
-use shared::error::Result;
+use shared::error::{Error, Result};
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => return exit_clap_error(err),
+    };
     let json = cli.json;
     match try_main(cli).await {
         Ok(()) => ExitCode::SUCCESS,
@@ -52,6 +55,41 @@ async fn main() -> ExitCode {
             err.process_exit_code()
         }
     }
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "clap::Error::exit consumes self"
+)]
+fn exit_clap_error(err: clap::Error) -> ExitCode {
+    // Help / version go through clap's normal printer (often stdout).
+    if !err.use_stderr() {
+        err.exit();
+    }
+
+    if args_request_json() {
+        let message = err.render().to_string();
+        let trimmed = message.trim().to_owned();
+        #[expect(
+            clippy::print_stderr,
+            reason = "JSON clap usage errors must go to stderr"
+        )]
+        {
+            eprintln!("{}", Error::Usage(trimmed).to_json_string());
+        }
+        return ExitCode::from(2);
+    }
+
+    err.exit();
+}
+
+/// Detect `-j` / `--json` from argv when clap parsing already failed.
+fn args_request_json() -> bool {
+    std::env::args().skip(1).any(|arg| {
+        arg == "--json"
+            || arg == "-j"
+            || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('j'))
+    })
 }
 
 async fn try_main(cli: Cli) -> Result<()> {

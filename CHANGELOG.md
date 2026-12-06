@@ -25,10 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `post show` human mode prints plain Markdown on stdout;
+  `termimad` dependency removed.
 - **Breaking:** unified `--json` (`-j`) contract for all commands. Success
   prints one JSON value on stdout (snake_case fields, RFC 3339 `+08:00`
   timestamps, no `ok` envelope). Failures leave stdout empty and print
-  `{"error":{"code","message","status?"}}` on stderr. Removed `-s`/`--style`.
+  `{"error":{"code","message","status?"}}` on stderr (including clap
+  argument errors when `--json` is set). Removed `-s`/`--style`.
   See [docs/json.md](docs/json.md).
 - HTTP goes through a single `ApiClient` in `shared/http.rs` (Bearer +
   `authorization-type: pat`, `https_only`, connect timeout 10s). Default
