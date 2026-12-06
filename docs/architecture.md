@@ -129,10 +129,10 @@ Per-command examples: [json.md](json.md).
   delete → `{"id":...,"deleted":true}`. No `ok` field anywhere in the
   contract.
 
-## Human output and termimad
+## Human output
 
-Drop `termimad`. Human `post show` prints Markdown text from
-`html_to_markdown`; `--json` returns a structured object (at least `id` and
+Human `post show` prints plain Markdown text from `html_to_markdown` (no
+`termimad`). `--json` returns a structured object (at least `id` and
 `markdown`). List coloring may keep `owo-colors`.
 
 ## Series of PRs
@@ -143,7 +143,7 @@ Drop `termimad`. Human `post show` prints Markdown text from
 | 2 | `refactor: add typed errors and exit codes` | Stable exit codes (this document’s table; scripts may see fewer generic `1`s) |
 | 3 | `refactor: centralize HTTP client` | Shared `ApiClient`; default 30s request timeout; no retries |
 | 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style`; see [json.md](json.md) |
-| 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown |
+| 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown; clap `--json` usage errors |
 | 6 | `chore: remove anyhow after error migration` | Dependency cleanup only |
 
 Do not merge or edit the open release-plz release PR as part of this series.

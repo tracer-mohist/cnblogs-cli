@@ -38,7 +38,6 @@ regex = { version = "1.13", default-features = false, features = ["perf", "std",
 reqwest = { version = "0.13", default-features = false, features = ["form", "http2", "json", "query", "rustls", "system-proxy"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-termimad = "0.34"
 thiserror = "2"
 tokio = { version = "1.54", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 

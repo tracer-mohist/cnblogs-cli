@@ -11,6 +11,11 @@ Optional `status` appears only for HTTP `api` errors. Exit codes follow
 [architecture.md](architecture.md). Field names are `snake_case`. Timestamps
 are RFC 3339 with `+08:00`.
 
+Clap argument/parse failures (missing required args, unknown flags, …) also
+use this JSON shape when `-j` / `--json` is present on the command line:
+`code` is `usage`, exit code `2`, stdout empty. Help and `--version` still
+use clap’s normal human output (not JSON).
+
 ## `user`
 
 | Command | Success shape |
