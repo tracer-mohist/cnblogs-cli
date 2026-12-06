@@ -1,0 +1,141 @@
+# Architecture
+
+Conventions for the `cnblogs` binary crate. Follow this when changing
+layout, HTTP, errors, or `--json` output. Tooling and release flow stay in
+[development.md](development.md); SemVer surface stays in
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Goals
+
+- Fractal (by domain) layout: each domain owns its CLI, API calls, and models.
+- Shared cross-cutting code only under `shared/` (HTTP, config/token, output,
+  errors, time, HTML→Markdown).
+- Stable agent contract: global `--json`, exit codes, `~/.cnblogs/token`.
+- Small, independently mergeable PRs; prefer boring over clever.
+
+## Target tree
+
+```text
+src/
+├── main.rs
+├── cli.rs                      # root clap: global flags + subcommand enum
+├── shared/
+│   ├── mod.rs
+│   ├── context.rs              # runtime handle (client, cache, terminal)
+│   ├── config.rs               # ~/.cnblogs/token
+│   ├── output.rs               # stdout / stderr helpers
+│   ├── http.rs                 # ApiClient + response helpers
+│   ├── urls.rs                 # API base URL constants
+│   ├── error.rs                # typed Error + exit codes (series PR 2+)
+│   ├── timer.rs
+│   ├── rfc3339_or_naive.rs
+│   └── html_md.rs
+├── auth/                       # directory name; CLI command remains `user`
+│   ├── mod.rs                  # command dispatch / handlers
+│   ├── command.rs
+│   ├── api.rs
+│   └── model.rs
+├── ing/
+├── post/
+├── news/
+└── fav/
+```
+
+Do **not** add empty domain directories (`category/`, `tag/`, `image/`,
+`comment/`, …) until those commands exist. Comments stay as subcommands under
+`ing` / `post` until a real top-level `comment` command appears.
+
+`strings` helpers used only by闪存 live under `ing/`, not `shared/`.
+
+## Layering and dependencies
+
+| Layer | May depend on |
+|-------|----------------|
+| `shared/*` | External crates only |
+| Domain (`auth`, `ing`, …) | `shared` + external crates |
+| `cli.rs` / `main.rs` | Domains + `shared` |
+
+Rules:
+
+- Domains must not import each other.
+- Inside a domain: handlers use `command` / `api` / `model` (and optional
+  `format`); `api` talks HTTP + models only.
+- No separate horizontal `logic/` crate area: dispatch lives in the domain
+  `mod.rs`.
+
+CLI **subcommand names** are independent of directory names. Example: code
+lives in `auth/`, users still run `cnblogs user …`.
+
+## HTTP (`shared/http.rs`)
+
+`ApiClient` wraps `reqwest::Client`:
+
+- Bases: OpenAPI `https://api.cnblogs.com/api` (and blog-backend constants if
+  still needed).
+- Auth headers when a token is present: `Authorization: Bearer …` and
+  `authorization-type: pat` (unchanged).
+- Default **connect** timeout: 10s; default **total request** timeout: 30s.
+- Per-request timeout override must be possible (e.g. future image upload).
+- Non-2xx → typed `Error::Api { status, message }` once errors exist.
+- **No automatic retries** (CLI is single-shot; writes are not idempotent).
+
+## Errors and exit codes
+
+- Typed errors via `thiserror` in `shared/error.rs` (introduced in series PR 2).
+- `anyhow` remains until a final `chore` PR removes it after migration.
+- Exit codes:
+
+| Kind | Code |
+|------|------|
+| Success | 0 |
+| Usage / validation | 2 |
+| Auth | 3 |
+| Not found | 4 |
+| Other API / business | 5 |
+| I/O (token file, home dir, …) | 6 |
+| Decode (JSON / HTML / time) | 7 |
+| Panic (unwind; see `Cargo.toml`) | 101 |
+
+## `--json` contract
+
+- Global `-j` / `--json` only. Remove unused `-s` / `--style` in the JSON PR.
+- **Success:** exit 0; **stdout** is exactly one JSON value (object or array);
+  no `ok` field. stderr may hold diagnostics / verbose logs.
+- **Failure:** non-zero exit; **stdout empty**; **stderr** one JSON object
+  (gh-style), for example:
+
+```json
+{"error":{"code":"api","message":"...","status":400}}
+```
+
+  `status` is optional (HTTP only). `code` is a stable lowercase slug
+  (`usage`, `auth`, `not_found`, `api`, `io`, `decode`).
+- Field names in CLI JSON: `snake_case` (serde renames at the API boundary).
+- Timestamps: RFC 3339 with numeric offset; Cnblogs timezone-less datetimes
+  stay fixed `+08:00` on ingest.
+- Pagination: keep `--page-index` / `--page-size`. When the API returns a
+  total, wrap as
+  `{"items":[...],"page_index":1,"page_size":20,"total_count":123}`;
+  otherwise emit a bare array.
+- Write successes: create/update → resource or minimal `{"id":...}`;
+  delete → `{"id":...,"deleted":true}`. No `ok` field anywhere in the
+  contract.
+
+## Human output and termimad
+
+Drop `termimad`. Human `post show` prints Markdown text from
+`html_to_markdown`; `--json` returns a structured object (at least `id` and
+`markdown`). List coloring may keep `owo-colors`.
+
+## Series of PRs
+
+| # | Title | Behavior |
+|---|--------|----------|
+| 1 | `refactor: introduce shared and fractal domain layout` | **No** CLI/output changes (this document lands here) |
+| 2 | `refactor: add typed errors and exit codes` | Stable exit codes (scripts may see fewer generic `1`s) |
+| 3 | `refactor: centralize HTTP client` | Shared client; default 30s request timeout; no retries |
+| 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style` |
+| 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown |
+| 6 | `chore: remove anyhow after error migration` | Dependency cleanup only |
+
+Do not merge or edit the open release-plz release PR as part of this series.

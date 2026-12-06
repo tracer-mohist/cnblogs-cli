@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Source layout moved to fractal domains (`auth`, `ing`, `post`, `news`,
+  `fav`) plus `shared/`; see [docs/architecture.md](docs/architecture.md).
+  CLI names and behavior unchanged in that step.
 - Package and binary renamed to `cnblogs` (was lib `cnblogs_lib` + bin `cnb`);
   crate is binary-only (`src/main.rs`). Release archives are
   `cnblogs-<version>-<target>.zip`.

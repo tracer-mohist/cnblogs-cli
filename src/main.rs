@@ -15,24 +15,37 @@
     reason = "IngContent::to_json(self) predates binary-only crate; avoid-breaking-exported-api no longer applies"
 )]
 
-mod api;
-mod commands;
-mod context;
-mod display;
-mod logic;
-mod models;
-mod tools;
+mod auth;
+mod cli;
+mod fav;
+mod ing;
+mod news;
+mod post;
+mod shared;
 
+use anyhow::Result;
 use clap::Parser;
-use commands::Cli;
-use context::Context;
+
+use cli::{Cli, Commands};
+use shared::context::Context;
 
 #[tokio::main(flavor = "multi_thread")]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> Result<()> {
     let cli = Cli::parse();
 
     let mut ctx = Context::new()?;
     ctx.json = cli.json;
-    logic::run(cli, &mut ctx).await?;
+    run(cli, &mut ctx).await?;
+    Ok(())
+}
+
+async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
+    match cli.commands {
+        Commands::User(action) => auth::endpoint(action, ctx).await?,
+        Commands::Fav(action) => fav::endpoint(action, ctx).await?,
+        Commands::Ing { action } => ing::endpoint(action, ctx).await?,
+        Commands::News(action) => news::endpoint(action, ctx).await?,
+        Commands::Post(action) => post::endpoint(action, ctx).await?,
+    }
     Ok(())
 }
