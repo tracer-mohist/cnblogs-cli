@@ -38,6 +38,7 @@ src/
 │   ├── command.rs
 │   ├── api.rs
 │   └── model.rs
+├── category/                   # MetaWeblog getCategories / wp.newCategory
 ├── ing/
 ├── post/
 ├── news/
@@ -60,9 +61,9 @@ Two independent secrets (do not interchange):
 - Missing credentials for a required operation → `Error::Auth` (exit `3`) and
   name the env var / login flag to set.
 
-Do **not** add empty domain directories (`category/`, `tag/`, `image/`,
-`comment/`, …) until those commands exist. Comments stay as subcommands under
-`ing` / `post` until a real top-level `comment` command appears.
+Do **not** add empty domain directories (`tag/`, `image/`, `comment/`, …)
+until those commands exist. Comments stay as subcommands under `ing` / `post`
+until a real top-level `comment` command appears.
 
 `strings` helpers used only by闪存 live under `ing/`, not `shared/`.
 
@@ -117,6 +118,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   those are missing, Usage exit `2` asks for `--draft` or `--publish`. Dry-run
   never calls `getPost`; unspecified publish is emitted as `"unchanged"`.
   Bodies are sent with category `[Markdown]`.
+- `category list` / `create` use MetaWeblog (`getCategories` / `wp.newCategory`).
+  List **omits system markers** such as `[Markdown]` and `[发布至博客园首页]`
+  (post flags, not user categories). Create accepts `--dry-run`.
 
 ## Errors and exit codes
 

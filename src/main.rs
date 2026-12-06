@@ -16,6 +16,7 @@
 )]
 
 mod auth;
+mod category;
 mod cli;
 mod fav;
 mod ing;
@@ -126,6 +127,7 @@ async fn try_main(cli: Cli) -> Result<()> {
 async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
     match cli.commands {
         Commands::User(action) => auth::endpoint(action, ctx).await,
+        Commands::Category(action) => category::endpoint(action, ctx).await,
         Commands::Fav(action) => fav::endpoint(action, ctx).await,
         Commands::Ing { action } => ing::endpoint(action, ctx).await,
         Commands::News(action) => news::endpoint(action, ctx).await,
