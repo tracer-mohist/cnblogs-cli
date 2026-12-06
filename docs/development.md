@@ -97,38 +97,32 @@ Do not use `#[allow(...)]`. The only exception channel is `#[expect(lint, reason
 Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 - Runs on push and pull request to `main`, and on manual dispatch
-- The `check` job runs `mise run check`
+- The only required project check on PRs and branch pushes is the `check` job (`mise run check`)
+- `mise-action` and `Swatinem/rust-cache` restore on every run; they **save only on `main`**
 - Third-party Actions are pinned to full commit SHAs
 
-## Release and dry-run
+Workflow [`.github/workflows/cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml) runs when a pull request is closed and deletes caches scoped to `refs/pull/<n>/merge` only (never `main`).
 
-Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+## Release
 
-- Publishes on `v*` tags, or on manual dispatch without `dry_run`
-- Manual inputs: `tag`, `create_tag`, `dry_run`
-- Pull requests that touch the release workflow, release scripts, `Cargo.toml`, `rust-toolchain.toml`, or `CHANGELOG.md` run a forced dry-run of the same matrix (artifacts only; no tag; no GitHub Release)
-- Dry-run jobs (`prepare`, matrix build) use `contents: read` only. `contents: write` is limited to `create-release` and the publish matrix that uploads Release assets
-- Dry-run concurrency cancels older in-progress dry-runs on the same group; publish runs do not cancel each other
-- Cross builds and asset upload use [`taiki-e/upload-rust-binary-action`](https://github.com/taiki-e/upload-rust-binary-action) with [`taiki-e/setup-cross-toolchain-action`](https://github.com/taiki-e/setup-cross-toolchain-action) on Linux runners
-- GitHub Release notes come from the matching section of [`CHANGELOG.md`](../CHANGELOG.md) via [`taiki-e/create-gh-release-action`](https://github.com/taiki-e/create-gh-release-action)
-- Before the matrix starts, `release:verify` requires the tag to match `Cargo.toml` and a `## [version]` section in CHANGELOG
+Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) is **tag-driven only**:
+
+- `push` of a `v*` tag, or `workflow_call` with an existing `tag` input (for a future release-plz caller after it has created the tag)
+- No `pull_request`, branch `push`, or `workflow_dispatch` triggers; PRs never run the five-platform matrix
+- All five targets build with the default `[profile.release]` first; a GitHub Release is created only after every target succeeds, then zip assets are uploaded
+- Cross builds use [`taiki-e/upload-rust-binary-action`](https://github.com/taiki-e/upload-rust-binary-action) with [`taiki-e/setup-cross-toolchain-action`](https://github.com/taiki-e/setup-cross-toolchain-action) on Linux runners
+- Release notes come from the matching section of [`CHANGELOG.md`](../CHANGELOG.md) via [`taiki-e/create-gh-release-action`](https://github.com/taiki-e/create-gh-release-action)
+- `release:verify` requires the tag to match `Cargo.toml` and a `## [version]` section in CHANGELOG
 - Archive name stays `cnb-<version>-<target>.zip`
-
-### Manual dispatch: which commit is built
-
-- **Existing tag, not dry-run:** select any branch, set `tag` to that tag, leave `create_tag` off. The workflow checks out the tag commit. Do not use a branch tip to build a tag that points elsewhere.
-- **Create tag on publish:** select the branch whose tip you want released, set `tag` and `create_tag` true. The workflow builds that branch tip and creates the tag when publishing.
-- **Dry-run:** select the branch to build, set `tag` to the version under test (must match `Cargo.toml` and CHANGELOG on that commit), set `dry_run` true. Archives are uploaded as workflow artifacts. No tag is created. No GitHub Release is published.
+- Release jobs do not use rust-cache
 
 Bump the version in `Cargo.toml` and add the CHANGELOG section before tagging. Continuous integration does not rewrite the package version.
 
-Local dry-run for the host platform (no cross-compile, no publish):
+Local host-only packaging (no cross-compile, no publish):
 
 ```sh
 mise run release:dry-run
 ```
-
-Release jobs do not restore tool or Cargo caches.
 
 ## Versioning
 
