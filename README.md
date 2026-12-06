@@ -35,6 +35,23 @@ writes use a separate token (`CNBLOGS_METAWEBLOG_TOKEN` or
 `cnblogs user login --metaweblog-token …`). See `cnblogs user --help` and
 [docs/architecture.md](docs/architecture.md).
 
+### Publish a Markdown post (MetaWeblog)
+
+Posts default to **draft**. Add `--publish` to publish. Front matter is a
+small YAML subset (`title`, `categories`, `tags`, `draft` only); CLI flags
+win over front matter. See [docs/architecture.md](docs/architecture.md).
+
+```sh
+export CNBLOGS_METAWEBLOG_TOKEN=…
+export CNBLOGS_BLOG_APP=your-blog   # if not already cached via login/status
+
+cnblogs post create ./post.md --dry-run
+cnblogs post create ./post.md                  # draft
+cnblogs post create ./post.md --publish
+cnblogs post update 123 ./post.md --title 'New'
+cnblogs post delete 123 --yes
+```
+
 ## Docs
 
 - [Development](docs/development.md) — mise environment, checks, release

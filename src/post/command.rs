@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
 use serde::Serialize;
 
@@ -11,11 +13,75 @@ pub(crate) struct PostCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PostAction {
-    // Create,
+    /// Create a post from a local Markdown file (`MetaWeblog`; default draft).
+    Create(CreateArgs),
+    /// Update an existing post from a local Markdown file (`MetaWeblog`).
+    Update(UpdateArgs),
+    /// Delete a post (`MetaWeblog`; requires `--yes`).
+    Delete(DeleteArgs),
     List(ListArgs),
     Replay(ReplayArgs),
     Show(ShowArgs),
-    // Update,
+}
+
+/// Shared Markdown write options (CLI flags override front matter).
+#[derive(Debug, Args)]
+pub(crate) struct MarkdownWriteFlags {
+    /// Post title (overrides front matter `title`)
+    #[arg(long = "title", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) title: Option<String>,
+
+    /// Category name; repeatable (overrides front matter `categories` when any given)
+    #[arg(long = "category", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) category: Vec<String>,
+
+    /// Tag name; repeatable (overrides front matter `tags` when any given)
+    #[arg(long = "tag", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) tag: Vec<String>,
+
+    /// Save as draft (`publish=false`). Default when neither `--draft` nor `--publish`.
+    #[arg(long = "draft", conflicts_with = "publish")]
+    pub(crate) draft: bool,
+
+    /// Publish immediately (`publish=true`). Safe default is draft unless this is set.
+    #[arg(long = "publish", conflicts_with = "draft")]
+    pub(crate) publish: bool,
+
+    /// Print the `MetaWeblog` request without sending it
+    #[arg(long = "dry-run")]
+    pub(crate) dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct CreateArgs {
+    /// Local Markdown file (optional YAML-subset front matter)
+    pub(crate) file: PathBuf,
+    #[command(flatten)]
+    pub(crate) flags: MarkdownWriteFlags,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct UpdateArgs {
+    /// Post id to update
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+    /// Local Markdown file (optional YAML-subset front matter)
+    pub(crate) file: PathBuf,
+    #[command(flatten)]
+    pub(crate) flags: MarkdownWriteFlags,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct DeleteArgs {
+    /// Post id to delete
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+    /// Required confirmation for delete
+    #[arg(long = "yes")]
+    pub(crate) yes: bool,
+    /// Print the `MetaWeblog` request without sending it
+    #[arg(long = "dry-run")]
+    pub(crate) dry_run: bool,
 }
 
 /// 随笔列表，可根据博客名称获取。
@@ -96,7 +162,3 @@ pub(crate) struct ReplayArgs {
     /// 回复博客园名称，不传为当前登录账号的博客名称。
     pub(crate) name: Option<String>,
 }
-
-/// 博文评论回复
-#[derive(Debug, Args, Serialize)]
-pub(crate) struct CreateArgs;
