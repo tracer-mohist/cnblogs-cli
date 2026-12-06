@@ -1,16 +1,14 @@
 use core::time;
 use std::fmt;
 
-use anyhow::{Ok, Result};
 use reqwest::{
     Client, ClientBuilder,
     header::{self, HeaderMap},
 };
 
 use crate::shared::config::{Cache, CacheDir};
+use crate::shared::error::{Error, Result};
 use crate::shared::output::Terminal;
-
-// const FILENAME: &str = ".cnblogs/token";
 
 #[derive(Debug)]
 pub(crate) struct Context {
@@ -32,15 +30,26 @@ impl Context {
 
         if !cache.token.is_empty() {
             let header_value = format!("Bearer {}", cache.token);
-            headers.append(header::AUTHORIZATION, header_value.parse()?);
-            headers.append("authorization-type", "pat".parse()?);
+            headers.append(
+                header::AUTHORIZATION,
+                header_value
+                    .parse()
+                    .map_err(|err| Error::Auth(format!("invalid Authorization header: {err}")))?,
+            );
+            headers.append(
+                "authorization-type",
+                "pat".parse().map_err(|err| {
+                    Error::Auth(format!("invalid authorization-type header: {err}"))
+                })?,
+            );
         }
 
         let client = ClientBuilder::new()
             .default_headers(headers)
             .connect_timeout(time::Duration::from_secs(10))
             .https_only(true)
-            .build()?;
+            .build()
+            .map_err(|err| Error::from(anyhow::Error::from(err)))?;
 
         Ok(Self {
             terminal,

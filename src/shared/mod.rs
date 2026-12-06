@@ -1,6 +1,7 @@
 pub(crate) mod anyhow_result;
 pub(crate) mod config;
 pub(crate) mod context;
+pub(crate) mod error;
 pub(crate) mod html_md;
 pub(crate) mod http;
 pub(crate) mod no_parse;

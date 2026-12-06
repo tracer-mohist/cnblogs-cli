@@ -2,9 +2,8 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod model;
 
-use anyhow::Result;
-
 use crate::shared::context::Context;
+use crate::shared::error::Result;
 
 use self::command::{FaverateAction, FaverateCommand, ListArgs};
 

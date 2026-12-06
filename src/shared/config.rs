@@ -5,9 +5,10 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{Result, anyhow};
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
+
+use crate::shared::error::{Error, Result};
 
 const CACHE_DIR: &str = ".cnblogs";
 const CACHE: &str = "token";
@@ -24,11 +25,11 @@ pub(crate) struct Cache {
 
 impl Cache {
     pub(crate) fn from_bytes(buf: &[u8]) -> Result<Self> {
-        Ok(serde_json::from_slice(buf)?)
+        serde_json::from_slice(buf).map_err(|err| Error::Decode(err.to_string()))
     }
 
     pub(crate) fn to_bytes(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec(self)?)
+        serde_json::to_vec(self).map_err(|err| Error::Decode(err.to_string()))
     }
 
     /// 检查 token 是否为空
@@ -51,8 +52,8 @@ pub(crate) struct CacheDir {
 
 impl CacheDir {
     pub(crate) fn new() -> Result<Self> {
-        let home_dir =
-            std::env::home_dir().ok_or_else(|| anyhow!("无法获取用户家目录，退出。".red()))?;
+        let home_dir = std::env::home_dir()
+            .ok_or_else(|| Error::Io(format!("{}", "无法获取用户家目录，退出。".red())))?;
         let cache_dir = PathBuf::from(CACHE_DIR);
         let cache_file = PathBuf::from(CACHE);
 

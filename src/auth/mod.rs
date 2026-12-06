@@ -6,13 +6,13 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod model;
 
-use anyhow::Result;
 use owo_colors::OwoColorize;
 use reqwest::header::{AUTHORIZATION, HeaderMap};
 use reqwest::{ClientBuilder, StatusCode};
 
 use crate::shared::config::Cache;
 use crate::shared::context::Context;
+use crate::shared::error::{Error, Result};
 use crate::shared::http::IntoNoParseResult;
 
 use self::command::{FollowArg, UserAction, UserCommand};
@@ -31,18 +31,30 @@ pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> 
 async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
     let header_value = format!("Bearer {token}");
     let mut header = HeaderMap::new();
-    header.insert(AUTHORIZATION, header_value.parse()?);
+    header.insert(
+        AUTHORIZATION,
+        header_value
+            .parse()
+            .map_err(|err| Error::Auth(format!("invalid Authorization header: {err}")))?,
+    );
 
-    let client = ClientBuilder::new().default_headers(header).build()?;
+    let client = ClientBuilder::new()
+        .default_headers(header)
+        .build()
+        .map_err(|err| Error::from(anyhow::Error::from(err)))?;
     let resp = api::raw_user_info(&client).await?;
 
-    if resp.status().eq(&StatusCode::UNAUTHORIZED) {
-        ctx.terminal
-            .writeln(format!("Token `{token}`错误。请输入正确的token。").red())?;
+    if resp.status() == StatusCode::UNAUTHORIZED {
+        return Err(Error::Auth(format!(
+            "Token `{token}`错误。请输入正确的token。"
+        )));
     }
 
     if resp.status().is_success() {
-        let p = resp.json::<model::UserInfo>().await?;
+        let p = resp
+            .json::<model::UserInfo>()
+            .await
+            .map_err(|err| Error::from(anyhow::Error::from(err)))?;
         let name = p.display_name.clone();
 
         let mut c: Cache = p.into();
@@ -52,8 +64,12 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
         ctx.terminal
             .writeln(format!("🎉 欢迎，{}！", name.bright_green()))?;
     } else {
+        let status = resp.status().as_u16();
         let r = resp.into_no_parse_result().await?;
-        ctx.terminal.writeln(r.into_format())?;
+        return Err(Error::Api {
+            message: r.into_format(),
+            status: Some(status),
+        });
     }
     Ok(())
 }

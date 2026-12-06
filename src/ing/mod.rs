@@ -8,9 +8,8 @@ pub(crate) mod format;
 pub(crate) mod model;
 pub(crate) mod strings;
 
-use anyhow::{Ok, Result};
-
 use crate::shared::context::Context;
+use crate::shared::error::{Error, Result};
 use crate::shared::http::IntoNoParseResult;
 
 use self::command::{
@@ -19,13 +18,12 @@ use self::command::{
 
 pub(crate) async fn endpoint(cmd: IngAction, ctx: &mut Context) -> Result<()> {
     match cmd {
-        IngAction::List(action) => handle_list_action(action, ctx).await?,
-        IngAction::Create(action) => handle_create_action(action, ctx).await?,
-        IngAction::Delete(action) => handle_delete_action(action, ctx).await?,
-        IngAction::Replay(action) => handle_replay_action(action, ctx).await?,
-        IngAction::Show(action) => handle_show_action(action, ctx).await?,
+        IngAction::List(action) => handle_list_action(action, ctx).await,
+        IngAction::Create(action) => handle_create_action(action, ctx).await,
+        IngAction::Delete(action) => handle_delete_action(action, ctx).await,
+        IngAction::Replay(action) => handle_replay_action(action, ctx).await,
+        IngAction::Show(action) => handle_show_action(action, ctx).await,
     }
-    Ok(())
 }
 
 /// 查看实现
@@ -35,7 +33,10 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
     match (action.no_comment, ctx.json) {
         // 不显示评论，json格式输出。
         (true, true) => {
-            ctx.terminal.writeln(serde_json::to_string_pretty(&resp)?)?;
+            ctx.terminal.writeln(
+                serde_json::to_string_pretty(&resp)
+                    .map_err(|err| Error::Decode(err.to_string()))?,
+            )?;
         }
         // 不显示评论，pretty输出。
         (true, false) => {
@@ -47,7 +48,10 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
         (false, true) => {
             for i in resp {
                 let ing = api::get_status_with_comment(&ctx.client, i).await?;
-                ctx.terminal.writeln(serde_json::to_string_pretty(&ing)?)?;
+                ctx.terminal.writeln(
+                    serde_json::to_string_pretty(&ing)
+                        .map_err(|err| Error::Decode(err.to_string()))?,
+                )?;
             }
         }
         // 显示评论，pretty输出。

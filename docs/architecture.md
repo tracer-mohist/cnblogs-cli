@@ -26,7 +26,7 @@ src/
 │   ├── output.rs               # stdout / stderr helpers
 │   ├── http.rs                 # ApiClient + response helpers
 │   ├── urls.rs                 # API base URL constants
-│   ├── error.rs                # typed Error + exit codes (series PR 2+)
+│   ├── error.rs                # typed Error + exit codes
 │   ├── timer.rs
 │   ├── rfc3339_or_naive.rs
 │   └── html_md.rs
@@ -81,9 +81,12 @@ lives in `auth/`, users still run `cnblogs user …`.
 
 ## Errors and exit codes
 
-- Typed errors via `thiserror` in `shared/error.rs` (introduced in series PR 2).
-- `anyhow` remains until a final `chore` PR removes it after migration.
-- Exit codes:
+- Typed errors via `thiserror` in `shared/error.rs`.
+- `main` maps `Error` → process exit code; human-mode messages go to **stderr**
+  only. JSON error bodies are series PR 4.
+- `anyhow` remains inside HTTP/`api` helpers until a final `chore` PR removes it;
+  unclassified `anyhow::Error` values become `Error::Api` (exit 5).
+- Exit codes (SemVer surface; clap usage failures also exit `2`):
 
 | Kind | Code |
 |------|------|
@@ -132,7 +135,7 @@ Drop `termimad`. Human `post show` prints Markdown text from
 | # | Title | Behavior |
 |---|--------|----------|
 | 1 | `refactor: introduce shared and fractal domain layout` | **No** CLI/output changes (this document lands here) |
-| 2 | `refactor: add typed errors and exit codes` | Stable exit codes (scripts may see fewer generic `1`s) |
+| 2 | `refactor: add typed errors and exit codes` | Stable exit codes (this document’s table; scripts may see fewer generic `1`s) |
 | 3 | `refactor: centralize HTTP client` | Shared client; default 30s request timeout; no retries |
 | 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style` |
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown |
