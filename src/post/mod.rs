@@ -40,40 +40,13 @@ async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
     } else {
         &ctx.cache.blog_app
     };
-    let resp = api::raw_create_comment(&ctx.client, name, arg.id, &arg).await?;
-
-    if resp.status().is_success() {
-        ctx.terminal
-            .writeln(format!("[Ok] {}", resp.status().bright_green()))
-    } else {
-        let status = resp.status().as_u16();
-        let body = resp
-            .text()
-            .await
-            .map_err(|err| Error::from(anyhow::Error::from(err)))?;
-        let message = if body.is_empty() {
-            format!("HTTP {status}")
-        } else {
-            body
-        };
-        // Auth/NotFound mapping from status is PR 3; keep status on Api for now.
-        Err(Error::Api {
-            message,
-            status: Some(status),
-        })
-    }
+    let status = api::create_comment(&ctx.client, name, arg.id, &arg).await?;
+    ctx.terminal
+        .writeln(format!("[Ok] {}", status.bright_green()))
 }
 
 async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
-    let body = api::raw_show_post(&ctx.client, arg.id)
-        .await?
-        .text()
-        .await
-        .map_err(|err| Error::from(anyhow::Error::from(err)))?;
-
-    // TODO: 优化
-    // 处理快平台
-    let html: String = serde_json::from_str(&body).map_err(|err| Error::Decode(err.to_string()))?;
+    let html = api::show_post_body(&ctx.client, arg.id).await?;
     let md = crate::shared::html_md::html_to_markdown(&html)?;
     let mds = MadSkin::default_light();
     mds.write_text_on(&mut ctx.terminal.stdout, &md)
@@ -84,11 +57,8 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
 /// API 调用401,目前无法使用。
 #[expect(unused, reason = "API returns 401; handler kept for future use")]
 async fn handle_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
-    let resp = api::raw_list_comments(&ctx.client, &ctx.cache.blog_app, arg.id, arg).await?;
-    ctx.terminal.writeln(resp.status())?;
+    let value = api::list_comments(&ctx.client, &ctx.cache.blog_app, arg.id, arg).await?;
     ctx.terminal.writeln(
-        resp.text()
-            .await
-            .map_err(|err| Error::from(anyhow::Error::from(err)))?,
+        serde_json::to_string_pretty(&value).map_err(|err| Error::Decode(err.to_string()))?,
     )
 }

@@ -1,30 +1,14 @@
-//!
-//! 闪存 API
-//!
-//! `raw_*` 类型直接返回 `anyhow::Result<reqwest::Response>`，提供原始的
-//! response，供自定义处理逻辑。
-//!
+//! 闪存 API — all requests go through [`ApiClient`].
 
-use anyhow::{Ok, Result};
-use reqwest::{Client, Response};
 use serde::Serialize;
 use serde_json::json;
 
 use super::model::{IngComment, IngDetail, IngInfo};
-use crate::shared::anyhow_result::IntoAnyhowResult;
+use crate::shared::error::Result;
+use crate::shared::http::ApiClient;
 use crate::shared::urls::{COMMENTS_PATH, STATUS};
 
-/// 创建闪存
-///
-/// content:
-pub(crate) async fn create_statuses(
-    c: &Client,
-    content: impl Serialize + Send + Sync,
-) -> Result<Response> {
-    raw_create_status(c, content).await
-}
-
-pub(crate) async fn get_status_with_comment(c: &Client, status: IngInfo) -> Result<IngDetail> {
+pub(crate) async fn get_status_with_comment(c: &ApiClient, status: IngInfo) -> Result<IngDetail> {
     if status.comment_count < 1 {
         return Ok(IngDetail {
             status,
@@ -35,74 +19,48 @@ pub(crate) async fn get_status_with_comment(c: &Client, status: IngInfo) -> Resu
     Ok(IngDetail { status, comments })
 }
 
-pub(crate) async fn get_status(c: &Client, id: u64) -> Result<IngInfo> {
-    raw_get_status(c, id)
-        .await?
-        .json()
-        .await
-        .into_anyhow_result()
+pub(crate) async fn get_status(c: &ApiClient, id: u64) -> Result<IngInfo> {
+    let url = format!("{STATUS}{id}");
+    c.get(url).json_body().await
 }
 
-pub(crate) async fn list_comments(c: &Client, id: u64) -> Result<Vec<IngComment>> {
-    raw_list_comments(c, id)
-        .await?
-        .json()
-        .await
-        .into_anyhow_result()
+pub(crate) async fn list_comments(c: &ApiClient, id: u64) -> Result<Vec<IngComment>> {
+    let url = format!("{STATUS}{id}/{COMMENTS_PATH}");
+    c.get(url).json_body().await
 }
 
 pub(crate) async fn list_statuses(
-    c: &Client,
+    c: &ApiClient,
     path: &str,
     params: impl Serialize + Send + Sync,
 ) -> Result<Vec<IngInfo>> {
-    let resp = raw_list_statuses(c, path, params).await?;
-    resp.error_for_status()?.json().await.into_anyhow_result()
-}
-
-pub(crate) async fn raw_list_comments(c: &Client, id: u64) -> Result<Response> {
-    let url = format!("{STATUS}{id}/{COMMENTS_PATH}");
-    c.get(url).send().await.into_anyhow_result()
-}
-
-pub(crate) async fn raw_list_statuses(
-    c: &Client,
-    path: &str,
-    params: impl Serialize + Send + Sync,
-) -> Result<Response> {
     let url = format!("{STATUS}@{path}");
-    c.get(url).query(&params).send().await.into_anyhow_result()
+    c.get(url).query(&params).json_body().await
 }
 
-pub(crate) async fn raw_create_status(
-    c: &Client,
+pub(crate) async fn create_status(
+    c: &ApiClient,
     content: impl Serialize + Send + Sync,
-) -> Result<Response> {
-    let url = STATUS.to_owned();
-    c.post(url).json(&content).send().await.into_anyhow_result()
+) -> Result<u16> {
+    c.post(STATUS).json(&content).status().await
 }
 
-pub(crate) async fn raw_create_comment(c: &Client, id: u64, content: String) -> Result<Response> {
+pub(crate) async fn create_comment(c: &ApiClient, id: u64, content: String) -> Result<u16> {
     let url = format!("{STATUS}{id}/{COMMENTS_PATH}");
-    let res = json!({"content": content});
-    c.post(url).json(&res).send().await.into_anyhow_result()
+    let body = json!({ "content": content });
+    c.post(url).json(&body).status().await
 }
 
-pub(crate) async fn raw_delete_status(c: &Client, id: u64) -> Result<Response> {
+pub(crate) async fn delete_status(c: &ApiClient, id: u64) -> Result<u16> {
     let url = format!("{STATUS}{id}");
-    c.delete(url).send().await.into_anyhow_result()
+    c.delete(url).status().await
 }
 
-pub(crate) async fn raw_delete_status_comment(
-    c: &Client,
+pub(crate) async fn delete_status_comment(
+    c: &ApiClient,
     status_id: u64,
     comment_id: u64,
-) -> Result<Response> {
+) -> Result<u16> {
     let url = format!("{STATUS}{status_id}/{COMMENTS_PATH}/{comment_id}");
-    c.delete(url).send().await.into_anyhow_result()
-}
-
-pub(crate) async fn raw_get_status(c: &Client, id: u64) -> Result<Response> {
-    let url = format!("{STATUS}{id}");
-    c.get(url).send().await.into_anyhow_result()
+    c.delete(url).status().await
 }
