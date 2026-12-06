@@ -1,0 +1,40 @@
+# Delete Actions caches scoped to a closed pull request.
+# Official gh-cache pattern: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manage-caches
+name: cache-cleanup
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Delete pull-request caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Must stay refs/pull/<n>/merge — github.ref becomes main after merge.
+          BRANCH: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          set -euo pipefail
+          echo "Listing caches for ${BRANCH}"
+          mapfile -t cache_ids < <(gh cache list --ref "${BRANCH}" --limit 100 --json id --jq '.[].id')
+          if [[ ${#cache_ids[@]} -eq 0 ]]; then
+            echo "No caches for ${BRANCH}"
+            exit 0
+          fi
+          # Do not fail the job if a single delete races with eviction.
+          set +e
+          echo "Deleting ${#cache_ids[@]} cache(s)..."
+          for cache_id in "${cache_ids[@]}"; do
+            gh cache delete "${cache_id}"
+          done
+          echo "Done"

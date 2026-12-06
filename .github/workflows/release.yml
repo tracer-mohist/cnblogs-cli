@@ -1,45 +1,26 @@
 # Cross-platform release via community Actions.
-# Workflows check out, prepare the environment, and call mise tasks / scripts.
-# Build, package, and upload use taiki-e actions; project gates stay under scripts/.
+# Triggered only by a version tag (push v* or workflow_call with an existing tag).
+# Builds all targets first; GitHub Release is created only after every target succeeds.
 name: release
 
 on:
   push:
     tags:
       - "v*"
-  # Path-filtered PR runs are dry-run only (never create a tag or Release).
-  # Publish still happens only on v* tags or manual dispatch without dry_run.
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "scripts/release/**"
-      - "Cargo.toml"
-      - "rust-toolchain.toml"
-      - "CHANGELOG.md"
-  workflow_dispatch:
+  workflow_call:
     inputs:
       tag:
-        description: "Tag to release (e.g. v0.3.0). Must match the Cargo.toml version."
+        description: "Existing v* tag to publish (must already exist)."
         required: true
         type: string
-      create_tag:
-        description: "If the tag does not exist, create it on the branch selected for this run when publishing. Leave off to build an existing tag."
-        required: false
-        type: boolean
-        default: false
-      dry_run:
-        description: "Build and upload artifacts without creating a tag or publishing a GitHub Release."
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)) && 'dry' || 'publish' }}
-  # Cancel stacked dry-runs on the same PR/manual dry-run group; never cancel publish runs.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+  group: release-${{ inputs.tag || github.ref_name }}
+  # Never cancel a publish run.
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -51,7 +32,6 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
       sha: ${{ steps.gate.outputs.sha }}
-      dry_run: ${{ steps.resolve.outputs.dry_run }}
 
     steps:
       - name: Checkout workflow scripts
@@ -60,23 +40,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Resolve tag and dry-run
+      - name: Resolve tag
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: bash scripts/release/resolve-inputs.sh
 
       - name: Ensure tag exists
-        if: steps.resolve.outputs.dry_run != 'true' && (github.event_name != 'workflow_dispatch' || inputs.create_tag == false)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.resolve.outputs.tag }}
         run: bash scripts/release/require-remote-tag.sh
 
       - name: Checkout release commit
-        if: steps.resolve.outputs.dry_run != 'true' && (github.event_name != 'workflow_dispatch' || inputs.create_tag == false)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ steps.resolve.outputs.tag }}
@@ -87,6 +65,7 @@ jobs:
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           version: 2026.12.3
+          # Tag-scoped caches are not useful for PR CI; skip write noise.
           cache: false
           install: true
 
@@ -99,14 +78,64 @@ jobs:
         id: gate
         env:
           TAG: ${{ steps.resolve.outputs.tag }}
-          DRY_RUN: ${{ steps.resolve.outputs.dry_run }}
-          CREATE_TAG: ${{ inputs.create_tag }}
           EVENT_NAME: ${{ github.event_name }}
         run: mise run release:assert-tag-commit
 
-  create-release:
+  # Build every target before creating a Release. Any failure skips create-release.
+  build:
     needs: prepare
-    if: needs.prepare.outputs.dry_run != 'true'
+    name: ${{ matrix.targets.alias }}
+    runs-on: ${{ matrix.targets.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        targets:
+          - { os: macos-latest,   target: aarch64-apple-darwin,      alias: aarch64-apple-darwin }
+          - { os: macos-latest,   target: x86_64-apple-darwin,       alias: x86_64-apple-darwin }
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install cross-compilation tools
+        if: startsWith(matrix.targets.os, 'ubuntu')
+        uses: taiki-e/setup-cross-toolchain-action@926f9eb3af2b3f41b71e29cebb5615c3114be767 # v1.44.0
+        with:
+          target: ${{ matrix.targets.target }}
+          runner: none
+
+      - name: Build archive
+        id: build
+        uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
+        with:
+          bin: cnb
+          target: ${{ matrix.targets.target }}
+          archive: cnb-${{ needs.prepare.outputs.version }}-$target
+          tar: none
+          zip: all
+          locked: true
+          dry-run: true
+          dry-run-intended: true
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          path: ${{ steps.build.outputs.zip }}
+          if-no-files-found: error
+
+  create-release:
+    needs: [prepare, build]
     name: create-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -129,67 +158,11 @@ jobs:
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           token: ${{ github.token }}
 
-  # Dry-run matrix: read-only token only; zip artifacts; never upload to a Release.
-  build-dry-run:
-    needs: prepare
-    if: needs.prepare.outputs.dry_run == 'true'
-    name: ${{ matrix.targets.alias }}
-    runs-on: ${{ matrix.targets.os }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-
-    strategy:
-      fail-fast: false
-      matrix:
-        targets:
-          - { os: macos-latest,   target: aarch64-apple-darwin,      alias: aarch64-apple-darwin }
-          - { os: macos-latest,   target: x86_64-apple-darwin,       alias: x86_64-apple-darwin }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
-
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
-
-      - name: Install cross-compilation tools
-        if: startsWith(matrix.targets.os, 'ubuntu')
-        uses: taiki-e/setup-cross-toolchain-action@926f9eb3af2b3f41b71e29cebb5615c3114be767 # v1.44.0
-        with:
-          target: ${{ matrix.targets.target }}
-          runner: none
-
-      - name: Build archive (dry-run)
-        id: build
-        uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
-        with:
-          bin: cnb
-          target: ${{ matrix.targets.target }}
-          archive: cnb-${{ needs.prepare.outputs.version }}-$target
-          tar: none
-          zip: all
-          locked: true
-          dry-run: true
-          dry-run-intended: true
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
-
-      - name: Upload archive artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
-          path: ${{ steps.build.outputs.zip }}
-          if-no-files-found: error
-
-  # Publish matrix: write only here, after create-release, to upload Release assets.
-  build-release:
-    needs: [prepare, create-release]
-    if: needs.prepare.outputs.dry_run != 'true' && needs.create-release.result == 'success'
-    name: ${{ matrix.targets.alias }}
-    runs-on: ${{ matrix.targets.os }}
-    timeout-minutes: 45
+  upload-assets:
+    needs: [prepare, build, create-release]
+    name: upload-${{ matrix.targets.alias }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
 
@@ -197,34 +170,28 @@ jobs:
       fail-fast: false
       matrix:
         targets:
-          - { os: macos-latest,   target: aarch64-apple-darwin,      alias: aarch64-apple-darwin }
-          - { os: macos-latest,   target: x86_64-apple-darwin,       alias: x86_64-apple-darwin }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
+          - { alias: aarch64-apple-darwin }
+          - { alias: x86_64-apple-darwin }
+          - { alias: x86_64-unknown-linux-gnu }
+          - { alias: x86_64-unknown-linux-musl }
+          - { alias: x86_64-pc-windows-msvc }
 
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Download archive artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
-          persist-credentials: false
+          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          path: dist
 
-      - name: Install cross-compilation tools
-        if: startsWith(matrix.targets.os, 'ubuntu')
-        uses: taiki-e/setup-cross-toolchain-action@926f9eb3af2b3f41b71e29cebb5615c3114be767 # v1.44.0
-        with:
-          target: ${{ matrix.targets.target }}
-          runner: none
-
-      - name: Build and upload binary
-        uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
-        with:
-          bin: cnb
-          target: ${{ matrix.targets.target }}
-          archive: cnb-${{ needs.prepare.outputs.version }}-$target
-          tar: none
-          zip: all
-          locked: true
-          dry-run: false
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
-          token: ${{ github.token }}
+      - name: Upload asset to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mapfile -t zips < <(find dist -type f -name '*.zip' | sort)
+          if [[ ${#zips[@]} -eq 0 ]]; then
+            echo "No zip archive found under dist/" >&2
+            exit 1
+          fi
+          gh release upload "${TAG}" "${zips[@]}" --clobber

@@ -28,8 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks share `mise run check` (PR #1).
 - Release builds use community Actions
   (`taiki-e/upload-rust-binary-action` and `setup-cross-toolchain-action`)
-  instead of in-repo cross-compile and packaging scripts; dry-run jobs stay
-  read-only (PR #2).
+  instead of in-repo cross-compile and packaging scripts (PR #2).
+- CI: `release.yml` runs only on `v*` tags (and `workflow_call` with an
+  existing tag); PRs no longer run the five-platform matrix. rust-cache and
+  mise caches save only on `main`; closed PRs delete their
+  `refs/pull/<n>/merge` caches.
 - Formatting follows rustfmt defaults; unused `rust-fmt.toml` removed.
 - GitHub Release notes come from the matching CHANGELOG section via
   `taiki-e/create-gh-release-action`; version verify also requires that section.

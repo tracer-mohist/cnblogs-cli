@@ -25,7 +25,7 @@ if [[ -z "${REPO}" ]]; then
 fi
 
 if ! gh api "repos/${REPO}/git/refs/tags/${TAG}" >/dev/null; then
-  fail "Tag ${TAG} does not exist. Push the tag first, or re-run with create_tag enabled on the intended branch."
+  fail "Tag ${TAG} does not exist. Push the v* tag first (release is tag-driven only)."
 fi
 
 printf 'release:require-remote-tag OK tag=%s\n' "${TAG}"
