@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1](https://github.com/tracer-mohist/cnblogs-cli/compare/v0.3.0...v0.3.1) - 2026-12-06
+
+### Other
+
+- redesign scripts and adopt release-plz ([#8](https://github.com/tracer-mohist/cnblogs-cli/pull/8))
+- tag-only releases and main-only caches ([#7](https://github.com/tracer-mohist/cnblogs-cli/pull/7))
+- replace GPL and unmaintained deps, rewrite Cargo.toml ([#6](https://github.com/tracer-mohist/cnblogs-cli/pull/6))
+- reorganize third-party licenses ([#5](https://github.com/tracer-mohist/cnblogs-cli/pull/5))
+- harden Actions, strict lint, and cargo-deny ([#4](https://github.com/tracer-mohist/cnblogs-cli/pull/4))
+- add community facade and dual MIT layout ([#3](https://github.com/tracer-mohist/cnblogs-cli/pull/3))
+- release via taiki-e upload action ([#2](https://github.com/tracer-mohist/cnblogs-cli/pull/2))
+- unify local and Actions gates with mise ([#1](https://github.com/tracer-mohist/cnblogs-cli/pull/1))
+- release only on v* tags or manual dispatch
+
 ### Added
 
 - Repository community health files: Code of Conduct, Contributing, Changelog,
