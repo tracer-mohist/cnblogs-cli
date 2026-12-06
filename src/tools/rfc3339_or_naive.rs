@@ -1,10 +1,10 @@
 //! Serde helpers for Cnblogs timestamps that may be RFC 3339 (with offset)
-//! or a timezone-less civil datetime in Asia/Shanghai (UTC+8).
+//! or a timezone-less civil datetime in fixed UTC+8.
 
 use jiff::{Timestamp, civil::DateTime};
 use serde::{Deserialize, Deserializer, Serializer, de};
 
-use crate::tools::timer::cnblogs_time_zone;
+use crate::tools::timer::civil_to_cnblogs_timestamp;
 
 pub fn serialize<S>(ts: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
 where
@@ -21,18 +21,15 @@ where
     parse_rfc3339_or_cnblogs_naive(&s).map_err(de::Error::custom)
 }
 
-/// Parse an RFC 3339 instant, or a Cnblogs civil datetime in Asia/Shanghai.
+/// Parse an RFC 3339 instant, or a Cnblogs civil datetime in fixed UTC+8.
 pub fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, String> {
     if let Ok(ts) = s.parse::<Timestamp>() {
         return Ok(ts);
     }
 
-    // 2026-01-22T18:35:49.593 or 2026-01-22T18:35:49 — Cnblogs local (UTC+8).
+    // 2026-01-22T18:35:49.593 or 2026-01-22T18:35:49 — Cnblogs local (+08:00).
     if let Ok(civil) = s.parse::<DateTime>() {
-        return civil
-            .to_zoned_datetime(cnblogs_time_zone())
-            .map(|zdt| zdt.timestamp())
-            .map_err(|err| format!("无效的时间格式: {s} ({err})"));
+        return civil_to_cnblogs_timestamp(civil).map_err(|err| err.to_string());
     }
 
     Err(format!("无效的时间格式: {s}"))
@@ -49,7 +46,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_naive_as_asia_shanghai() {
+    fn parses_naive_as_fixed_plus_eight() {
         let with_millis = parse_rfc3339_or_cnblogs_naive("2026-01-22T18:35:49.593").unwrap();
         assert_eq!(with_millis.to_string(), "2026-01-22T10:35:49.593Z");
 

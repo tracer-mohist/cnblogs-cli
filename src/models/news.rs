@@ -20,17 +20,17 @@ pub struct NewsInfo {
 }
 
 impl NewsInfo {
-    pub fn into_format(self) -> String {
-        format!(
+    pub fn into_format(self) -> anyhow::Result<String> {
+        Ok(format!(
             "{title}\n{summary}\n[#{id}][posted@ {date}][浏览：{vc}][评论：{cc}][点赞：{dc}]\n",
             title = self.title.bold().cyan(),
             summary = self.summary,
             id = self.id.bright_green(),
-            date = self.date_added.as_time_age(),
+            date = self.date_added.as_time_age()?,
             vc = self.view_count,
             cc = self.comment_count,
             dc = self.digg_count,
-        )
+        ))
     }
 }
 

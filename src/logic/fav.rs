@@ -13,7 +13,7 @@ pub async fn endpoint(cmd: FaverateCommand, ctx: &mut Context) -> Result<()> {
 }
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
     for x in api::fav::list_bookmarks(&ctx.client, arg).await? {
-        ctx.terminal.writeln(x.into_format())?;
+        ctx.terminal.writeln(x.into_format()?)?;
     }
     Ok(())
 }

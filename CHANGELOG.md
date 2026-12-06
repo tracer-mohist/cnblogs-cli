@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced GPL `html2md` with Apache-2.0 `htmd` for HTML→Markdown (`post show`
   and related). Markdown formatting details can differ (list markers, fences).
 - Replaced unmaintained `chrono` with `jiff`. Cnblogs timezone-less datetimes
-  are interpreted as `Asia/Shanghai` (UTC+8); relative “N分钟前” display kept.
+  are interpreted as fixed `+08:00` (no IANA tzdb at runtime); relative
+  “N分钟前” display kept.
 - Removed `home` in favor of `std::env::home_dir`.
 - Raised direct `anstream` to 1.0 (no duplicate with clap). Trimmed tokio /
   reqwest / regex features; rewritten `Cargo.toml` metadata and release

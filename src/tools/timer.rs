@@ -1,47 +1,53 @@
 //! Relative time display for Cnblogs timestamps.
 //!
-//! Cnblogs API civil datetimes (no offset) are China Standard Time (UTC+8).
-//! Named zone `Asia/Shanghai` makes that assumption explicit; China has no DST,
-//! so civil→zoned conversion does not hit ambiguity.
+//! Cnblogs API civil datetimes (no offset) are China Standard Time: fixed
+//! UTC+8. China has not observed DST since 1991, so a fixed offset is the
+//! correct semantic and does not depend on an IANA tzdb at runtime (important
+//! for windows-msvc and linux-musl release targets).
 
-use jiff::{Timestamp, ZonedDateTime, civil::DateTime, fmt::strtime, tz::TimeZone};
+use anyhow::{Result, anyhow};
+use jiff::{Timestamp, ZonedDateTime, civil::DateTime, fmt::strtime, tz};
 
-/// IANA zone for Cnblogs local civil times (East Asia, UTC+8).
-pub fn cnblogs_time_zone() -> TimeZone {
-    #[expect(
-        clippy::expect_used,
-        reason = "Asia/Shanghai is bundled in the tzdb used by jiff"
-    )]
-    TimeZone::get("Asia/Shanghai").expect("Asia/Shanghai must exist in the time zone database")
+/// Fixed +08:00 zone for Cnblogs local civil times (no tzdb lookup).
+pub fn cnblogs_time_zone() -> tz::TimeZone {
+    tz::TimeZone::fixed(tz::offset(8))
+}
+
+/// Convert a Cnblogs civil datetime to an absolute instant via fixed +08:00.
+pub fn civil_to_cnblogs_timestamp(civil: DateTime) -> Result<Timestamp> {
+    tz::offset(8)
+        .to_timestamp(civil)
+        .map_err(|err| anyhow!("invalid Cnblogs datetime {civil}: {err}"))
+}
+
+fn civil_to_cnblogs_zoned(civil: DateTime) -> Result<ZonedDateTime> {
+    Ok(ZonedDateTime::new(
+        civil_to_cnblogs_timestamp(civil)?,
+        cnblogs_time_zone(),
+    ))
 }
 
 pub trait DateFormatExt {
-    fn as_time_age(&self) -> String;
+    fn as_time_age(&self) -> Result<String>;
 }
 
 impl DateFormatExt for DateTime {
-    fn as_time_age(&self) -> String {
-        #[expect(
-            clippy::expect_used,
-            reason = "Asia/Shanghai has no DST; civil times are unambiguous"
-        )]
-        let then = self
-            .to_zoned_datetime(cnblogs_time_zone())
-            .expect("Cnblogs civil datetime is unambiguous in Asia/Shanghai");
-        format_time_age(
+    fn as_time_age(&self) -> Result<String> {
+        let then = civil_to_cnblogs_zoned(*self)?;
+        Ok(format_time_age(
             &then,
             &ZonedDateTime::now().with_time_zone(cnblogs_time_zone()),
-        )
+        ))
     }
 }
 
 impl DateFormatExt for Timestamp {
-    fn as_time_age(&self) -> String {
+    fn as_time_age(&self) -> Result<String> {
         let then = self.to_zoned_datetime(cnblogs_time_zone());
-        format_time_age(
+        Ok(format_time_age(
             &then,
             &ZonedDateTime::now().with_time_zone(cnblogs_time_zone()),
-        )
+        ))
     }
 }
 
@@ -65,9 +71,10 @@ pub fn format_time_age(then: &ZonedDateTime, now: &ZonedDateTime) -> String {
 fn format_calendar(zdt: &ZonedDateTime) -> String {
     #[expect(
         clippy::expect_used,
-        reason = "fixed strftime pattern with ASCII/Chinese literals"
+        reason = "strftime pattern is a compile-time constant ASCII/Chinese literal"
     )]
-    strtime::format("[%y年%m月%d日 %H:%M]", zdt).expect("strftime pattern for calendar age")
+    strtime::format("[%y年%m月%d日 %H:%M]", zdt)
+        .expect("constant strftime pattern for calendar age")
 }
 
 #[cfg(test)]
@@ -75,48 +82,59 @@ mod tests {
     use super::*;
     use jiff::civil::date;
 
-    fn shanghai(year: i16, month: i8, day: i8, hour: i8, minute: i8, second: i8) -> ZonedDateTime {
-        date(year, month, day)
-            .at(hour, minute, second, 0)
-            .to_zoned_datetime(cnblogs_time_zone())
-            .unwrap()
+    fn plus_eight(
+        year: i16,
+        month: i8,
+        day: i8,
+        hour: i8,
+        minute: i8,
+        second: i8,
+    ) -> ZonedDateTime {
+        civil_to_cnblogs_zoned(date(year, month, day).at(hour, minute, second, 0)).unwrap()
     }
 
     #[test]
     fn relative_minutes_and_hours() {
-        let now = shanghai(2026, 3, 15, 12, 0, 0);
+        let now = plus_eight(2026, 3, 15, 12, 0, 0);
         assert_eq!(
-            format_time_age(&shanghai(2026, 3, 15, 11, 57, 0), &now),
+            format_time_age(&plus_eight(2026, 3, 15, 11, 57, 0), &now),
             "[3分钟前]"
         );
         assert_eq!(
-            format_time_age(&shanghai(2026, 3, 15, 10, 0, 0), &now),
+            format_time_age(&plus_eight(2026, 3, 15, 10, 0, 0), &now),
             "[2小时前]"
         );
         assert_eq!(
-            format_time_age(&shanghai(2026, 3, 13, 12, 0, 0), &now),
+            format_time_age(&plus_eight(2026, 3, 13, 12, 0, 0), &now),
             "[2天前]"
         );
     }
 
     #[test]
     fn calendar_when_older_than_a_week_or_cross_year() {
-        let now = shanghai(2026, 3, 15, 12, 0, 0);
+        let now = plus_eight(2026, 3, 15, 12, 0, 0);
         assert_eq!(
-            format_time_age(&shanghai(2026, 3, 1, 8, 30, 0), &now),
+            format_time_age(&plus_eight(2026, 3, 1, 8, 30, 0), &now),
             "[26年03月01日 08:30]"
         );
         assert_eq!(
-            format_time_age(&shanghai(2025, 12, 31, 23, 59, 0), &now),
+            format_time_age(&plus_eight(2025, 12, 31, 23, 59, 0), &now),
             "[25年12月31日 23:59]"
         );
     }
 
     #[test]
-    fn civil_datetime_interpreted_as_asia_shanghai() {
+    fn naive_cnblogs_time_uses_fixed_plus_eight_without_tzdb() {
+        // Uses only TimeZone::fixed(+08:00); no IANA / system tzdb read.
+        let tz = cnblogs_time_zone();
+        assert_eq!(tz.to_fixed_offset().unwrap().seconds(), 8 * 60 * 60);
+
         let civil: DateTime = "2026-01-22T18:35:49".parse().unwrap();
-        let zdt = civil.to_zoned_datetime(cnblogs_time_zone()).unwrap();
+        let ts = civil_to_cnblogs_timestamp(civil).unwrap();
+        assert_eq!(ts.to_string(), "2026-01-22T10:35:49Z");
+
+        let zdt = ZonedDateTime::new(ts, tz);
         assert_eq!(zdt.offset().seconds(), 8 * 60 * 60);
-        assert_eq!(zdt.timestamp().to_string(), "2026-01-22T10:35:49Z");
+        assert_eq!(zdt.datetime(), civil);
     }
 }
