@@ -15,7 +15,7 @@ pub(crate) struct PostCommand {
 pub(crate) enum PostAction {
     /// Create a post from a local Markdown file (`MetaWeblog`; default draft).
     Create(CreateArgs),
-    /// Update an existing post from a local Markdown file (`MetaWeblog`).
+    /// Update an existing post from a local Markdown file (`MetaWeblog`; keeps publish status unless flagged).
     Update(UpdateArgs),
     /// Delete a post (`MetaWeblog`; requires `--yes`).
     Delete(DeleteArgs),
@@ -39,11 +39,11 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "tag", value_parser = NonEmptyStringValueParser::new())]
     pub(crate) tag: Vec<String>,
 
-    /// Save as draft (`publish=false`). Default when neither `--draft` nor `--publish`.
+    /// Save as draft (`publish=false`). On create, this is the default when unspecified.
     #[arg(long = "draft", conflicts_with = "publish")]
     pub(crate) draft: bool,
 
-    /// Publish immediately (`publish=true`). Safe default is draft unless this is set.
+    /// Publish (`publish=true`). On update without `--draft`/`--publish`/front-matter `draft`, existing status is kept.
     #[arg(long = "publish", conflicts_with = "draft")]
     pub(crate) publish: bool,
 

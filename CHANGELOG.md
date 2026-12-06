@@ -16,8 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `post create` / `post update` / `post delete` from local Markdown via
   MetaWeblog. YAML-subset front matter (`title` / `categories` / `tags` /
-  `draft`); CLI flags override; default is **draft** unless `--publish`.
-  Writes support `--dry-run`; delete requires `--yes`.
+  `draft`); CLI flags override. **Create** defaults to draft unless
+  `--publish`; **update** keeps the existing publish status (via `getPost`)
+  unless `--draft` / `--publish` / FM `draft` is set. Writes support
+  `--dry-run`; delete requires `--yes`.
 - Shared MetaWeblog XML-RPC client (`shared/metaweblog.rs`) over `ApiClient`,
   with `quick-xml` response parsing and dry-run / `--yes` write guards
   (`shared/write_guard.rs`).

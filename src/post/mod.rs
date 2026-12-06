@@ -18,8 +18,10 @@ use self::command::{
 };
 use self::model::PostShowJson;
 use self::write::{
-    WritePostJson, delete_post_params, dry_run_body_for_delete, dry_run_body_for_write,
-    edit_post_params, load_markdown_file, new_post_params, parse_new_post_id, prepare_post,
+    PublishDecision, WritePostJson, delete_post_params, dry_run_body_for_delete,
+    dry_run_body_for_write, edit_post_params, get_post_params, load_markdown_file, new_post_params,
+    parse_new_post_id, parse_publish_from_get_post, prepare_post_for_create,
+    prepare_post_for_update, publish_status_unknown_usage,
 };
 
 pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> {
@@ -35,12 +37,12 @@ pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> 
 
 async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let source = load_markdown_file(&arg.file)?;
-    let prepared = prepare_post(&source, &arg.flags)?;
+    let prepared = prepare_post_for_create(&source, &arg.flags)?;
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
     let username = blog_app.clone();
     let target = MetaWeblogClient::endpoint(&blog_app);
-    let params = new_post_params(&username, &password, &prepared);
+    let params = new_post_params(&username, &password, &prepared)?;
 
     if arg.flags.dry_run {
         return emit_dry_run(
@@ -57,18 +59,22 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
         .call(&blog_app, "metaWeblog.newPost", &params, None)
         .await?;
     let id = parse_new_post_id(&value)?;
-    write_post_success(ctx, id, prepared.publish)
+    let published = match prepared.publish {
+        PublishDecision::Set(b) => b,
+        PublishDecision::KeepExisting => false,
+    };
+    write_post_success(ctx, id, published)
 }
 
 async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
     let source = load_markdown_file(&arg.file)?;
-    let prepared = prepare_post(&source, &arg.flags)?;
+    let mut prepared = prepare_post_for_update(&source, &arg.flags)?;
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
     let username = blog_app.clone();
     let target = MetaWeblogClient::endpoint(&blog_app);
-    let params = edit_post_params(arg.id, &username, &password, &prepared);
 
+    // Dry-run never calls getPost; KeepExisting → publish: "unchanged".
     if arg.flags.dry_run {
         return emit_dry_run(
             &mut ctx.terminal,
@@ -80,10 +86,33 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
         );
     }
 
+    if prepared.publish == PublishDecision::KeepExisting {
+        let current = MetaWeblogClient::new(&ctx.client)
+            .call(
+                &blog_app,
+                "metaWeblog.getPost",
+                &get_post_params(arg.id, &username, &password),
+                None,
+            )
+            .await?;
+        let publish =
+            parse_publish_from_get_post(&current).ok_or_else(publish_status_unknown_usage)?;
+        prepared.publish = PublishDecision::Set(publish);
+    }
+
+    let published = match prepared.publish {
+        PublishDecision::Set(b) => b,
+        PublishDecision::KeepExisting => {
+            return Err(Error::Usage(
+                "internal error: publish decision not resolved before editPost".into(),
+            ));
+        }
+    };
+    let params = edit_post_params(arg.id, &username, &password, &prepared)?;
     MetaWeblogClient::new(&ctx.client)
         .call(&blog_app, "metaWeblog.editPost", &params, None)
         .await?;
-    write_post_success(ctx, arg.id, prepared.publish)
+    write_post_success(ctx, arg.id, published)
 }
 
 async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
@@ -204,35 +233,61 @@ mod tests {
     use crate::shared::http::ApiClient;
     use crate::shared::metaweblog::RpcValue;
     use crate::shared::write_guard::DryRunReport;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     async fn spawn_xml_server(body: &'static str) -> String {
+        spawn_xml_server_seq(vec![body]).await
+    }
+
+    async fn spawn_xml_server_seq(bodies: Vec<&'static str>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        let queue = Arc::new(Mutex::new(bodies));
         tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buf = [0_u8; 8192];
-            let mut total = Vec::new();
             loop {
-                if total.windows(4).any(|w| w == b"\r\n\r\n") {
+                let Ok((mut stream, _)) = listener.accept().await else {
                     break;
-                }
-                let n = match stream.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
                 };
-                total.extend_from_slice(&buf[..n]);
+                let mut buf = [0_u8; 8192];
+                let mut total = Vec::new();
+                loop {
+                    if total.windows(4).any(|w| w == b"\r\n\r\n") {
+                        break;
+                    }
+                    let n = match stream.read(&mut buf).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    total.extend_from_slice(&buf[..n]);
+                }
+                let body = {
+                    let mut q = queue.lock().unwrap();
+                    if q.is_empty() {
+                        break;
+                    }
+                    q.remove(0)
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                drop(stream.write_all(response.as_bytes()).await);
+                drop(stream.shutdown().await);
             }
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            drop(stream.write_all(response.as_bytes()).await);
-            drop(stream.shutdown().await);
         });
         format!("http://{addr}")
+    }
+
+    fn test_client() -> ApiClient {
+        ApiClient::builder()
+            .https_only(false)
+            .request_timeout(Duration::from_secs(2))
+            .connect_timeout(Duration::from_secs(2))
+            .build()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -241,20 +296,15 @@ mod tests {
             r#"<?xml version="1.0"?><methodResponse><params><param><value><string>99</string></value></param></params></methodResponse>"#,
         )
         .await;
-        let client = ApiClient::builder()
-            .https_only(false)
-            .request_timeout(Duration::from_secs(2))
-            .connect_timeout(Duration::from_secs(2))
-            .build()
-            .unwrap();
+        let client = test_client();
         let prepared = write::PreparedPost {
             title: "t".into(),
             body: "b".into(),
             categories: vec![],
             tags: vec![],
-            publish: false,
+            publish: PublishDecision::Set(false),
         };
-        let params = new_post_params("ada", "secret", &prepared);
+        let params = new_post_params("ada", "secret", &prepared).unwrap();
         let value = MetaWeblogClient::new(&client)
             .call_url(
                 &format!("{base}/metaweblog/ada"),
@@ -266,6 +316,77 @@ mod tests {
             .unwrap();
         assert_eq!(parse_new_post_id(&value).unwrap(), 99);
         assert!(matches!(params.get(2), Some(RpcValue::String(p)) if p == "secret"));
+        assert!(matches!(params.get(4), Some(RpcValue::Boolean(false))));
+    }
+
+    #[tokio::test]
+    async fn update_without_flag_keeps_published_via_get_post() {
+        // getPost reports published; editPost must receive publish=true.
+        let get_post = r#"<?xml version="1.0"?><methodResponse><params><param><value><struct><member><name>title</name><value><string>t</string></value></member><member><name>post_status</name><value><string>publish</string></value></member></struct></value></param></params></methodResponse>"#;
+        let edit_ok = r#"<?xml version="1.0"?><methodResponse><params><param><value><boolean>1</boolean></value></param></params></methodResponse>"#;
+        let base = spawn_xml_server_seq(vec![get_post, edit_ok]).await;
+        let client = test_client();
+        let mw = MetaWeblogClient::new(&client);
+        let url = format!("{base}/metaweblog/ada");
+
+        let current = mw
+            .call_url(
+                &url,
+                "metaWeblog.getPost",
+                &get_post_params(42, "ada", "secret"),
+                None,
+            )
+            .await
+            .unwrap();
+        let publish = parse_publish_from_get_post(&current).expect("post_status");
+        assert!(publish);
+
+        let prepared = write::PreparedPost {
+            title: "t".into(),
+            body: "b".into(),
+            categories: vec![],
+            tags: vec![],
+            publish: PublishDecision::Set(publish),
+        };
+        let params = edit_post_params(42, "ada", "secret", &prepared).unwrap();
+        assert!(matches!(params.get(4), Some(RpcValue::Boolean(true))));
+        mw.call_url(&url, "metaWeblog.editPost", &params, None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn update_with_draft_flag_unpublishes() {
+        let edit_ok = r#"<?xml version="1.0"?><methodResponse><params><param><value><boolean>1</boolean></value></param></params></methodResponse>"#;
+        let base = spawn_xml_server(edit_ok).await;
+        let client = test_client();
+        let prepared = write::PreparedPost {
+            title: "t".into(),
+            body: "b".into(),
+            categories: vec![],
+            tags: vec![],
+            publish: PublishDecision::Set(false),
+        };
+        let params = edit_post_params(7, "ada", "secret", &prepared).unwrap();
+        assert!(matches!(params.get(4), Some(RpcValue::Boolean(false))));
+        MetaWeblogClient::new(&client)
+            .call_url(
+                &format!("{base}/metaweblog/ada"),
+                "metaWeblog.editPost",
+                &params,
+                None,
+            )
+            .await
+            .unwrap();
+    }
+
+    #[test]
+    fn get_post_without_status_is_usage() {
+        let value = RpcValue::Struct(vec![("title".into(), RpcValue::String("t".into()))]);
+        assert!(parse_publish_from_get_post(&value).is_none());
+        let err = publish_status_unknown_usage();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains("--draft") || err.to_string().contains("--publish"));
     }
 
     #[test]
@@ -275,7 +396,7 @@ mod tests {
             body: "body".into(),
             categories: vec!["c".into()],
             tags: vec!["tag".into()],
-            publish: false,
+            publish: PublishDecision::Set(false),
         };
         let body = dry_run_body_for_write("ada", "mw-secret", &prepared);
         let report = DryRunReport::new(
@@ -287,6 +408,19 @@ mod tests {
         assert_eq!(report.body["password"], "***");
         let encoded = serde_json::to_string(&report).unwrap();
         assert!(!encoded.contains("mw-secret"));
+    }
+
+    #[test]
+    fn dry_run_update_unchanged_publish() {
+        let prepared = write::PreparedPost {
+            title: "t".into(),
+            body: "body".into(),
+            categories: vec![],
+            tags: vec![],
+            publish: PublishDecision::KeepExisting,
+        };
+        let body = dry_run_body_for_write("ada", "mw-secret", &prepared);
+        assert_eq!(body["publish"], "unchanged");
     }
 
     #[test]

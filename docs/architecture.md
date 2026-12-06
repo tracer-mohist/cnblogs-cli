@@ -110,8 +110,12 @@ lives in `auth/`, users still run `cnblogs user …`.
   with a **YAML subset** front matter (`---` … `---`): only `title`,
   `categories`, `tags`, `draft` (strings / string lists / bool). No nested
   maps, numbers-as-numbers, or full YAML. CLI `--title` / `--category` /
-  `--tag` / `--draft`|`--publish` override front matter. **Safe default is
-  draft** (`publish=false`) unless `--publish` (or `draft: false` in FM).
+  `--tag` / `--draft`|`--publish` override front matter. **Create** defaults
+  to draft (`publish=false`) unless `--publish` (or `draft: false` in FM).
+  **Update** keeps the server publish status when unspecified: it calls
+  `metaWeblog.getPost` and reads `post_status` / `publish`-like fields; if
+  those are missing, Usage exit `2` asks for `--draft` or `--publish`. Dry-run
+  never calls `getPost`; unspecified publish is emitted as `"unchanged"`.
   Bodies are sent with category `[Markdown]`.
 
 ## Errors and exit codes

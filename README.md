@@ -37,9 +37,11 @@ writes use a separate token (`CNBLOGS_METAWEBLOG_TOKEN` or
 
 ### Publish a Markdown post (MetaWeblog)
 
-Posts default to **draft**. Add `--publish` to publish. Front matter is a
-small YAML subset (`title`, `categories`, `tags`, `draft` only); CLI flags
-win over front matter. See [docs/architecture.md](docs/architecture.md).
+**Create** defaults to **draft**; add `--publish` to publish. **Update** keeps
+the post's existing publish/draft status unless you pass `--draft`,
+`--publish`, or set front matter `draft`. Front matter is a small YAML subset
+(`title`, `categories`, `tags`, `draft` only); CLI flags win over front matter.
+See [docs/architecture.md](docs/architecture.md).
 
 ```sh
 export CNBLOGS_METAWEBLOG_TOKEN=…
@@ -48,7 +50,8 @@ export CNBLOGS_BLOG_APP=your-blog   # if not already cached via login/status
 cnblogs post create ./post.md --dry-run
 cnblogs post create ./post.md                  # draft
 cnblogs post create ./post.md --publish
-cnblogs post update 123 ./post.md --title 'New'
+cnblogs post update 123 ./post.md --title 'New'   # keeps publish status
+cnblogs post update 123 ./post.md --draft         # unpublish to draft
 cnblogs post delete 123 --yes
 ```
 

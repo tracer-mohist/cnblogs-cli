@@ -135,9 +135,11 @@ credentials for commands that need them → Auth (exit `3`) naming
 | `post replay …` | `{"id":<post_id>}` |
 | write `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 
-Create/update use MetaWeblog. **Default is draft** (`published: false`) unless
-`--publish` (or front matter `draft: false`). Delete without `--yes` → Usage
-exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
+Create/update use MetaWeblog. **Create** defaults to draft (`published: false`)
+unless `--publish` (or front matter `draft: false`). **Update** keeps the
+existing publish status when unspecified (resolved via `getPost`); dry-run
+shows `body.publish` as `"unchanged"` in that case. Delete without `--yes` →
+Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
 `draft` only (see architecture docs).
 
 ```json
