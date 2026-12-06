@@ -19,13 +19,13 @@ Access and manage your cnblogs content directly form the command line.
 
 ### Download Pre-built Binaries (Recommended)
 
-Download the latest release for your platform from the [Releases page](https://github.com/cnblogs/cli/releases).
+Download the latest release for your platform from the [Releases page](https://github.com/tracer-mohist/cnblogs-cli/releases).
 
 #### Quick Install (macOS/Linux)
 
 ```sh
 # Download and install cnb
-curl -fSL -O https://github.com/cnblogs/cli/releases/download/v$version/cnb-$version-$arch-$os.zip
+curl -fSL -O https://github.com/tracer-mohist/cnblogs-cli/releases/download/v$version/cnb-$version-$arch-$os.zip
 unzip -d . cnb-$version-$arch-$os.zip
 mv ./cnb ~/.local/bin/
 ```
@@ -40,11 +40,11 @@ Cargo Install
 
 ```sh
 # from repo main
-cargo install --git https://github.com/cnblogs/cli.git
+cargo install --git https://github.com/tracer-mohist/cnblogs-cli.git
 
 # Or local install
 # Clone repository
-git clone --depth 1 https://github.com/cnblogs/cli.git
+git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
 
 cargo install --path ./cli --bin cnb
 ```
@@ -53,7 +53,7 @@ Build from Source
 
 ```sh
 # Clone repository
-git clone --depth 1 https://github.com/cnblogs/cli.git
+git clone --depth 1 https://github.com/tracer-mohist/cnblogs-cli.git
 cd cli
 
 # Build release version
@@ -197,10 +197,10 @@ cli/
 
 ## License
 
-[MIT](https://raw.githubusercontent.com/cnblogs/cli/main/LICENSE)
+[MIT](https://raw.githubusercontent.com/tracer-mohist/cnblogs-cli/main/LICENSE)
 
 ## Feedback
 
 We’d love to hear your thoughts on this project. Feel free to drop us a note!
 
-[Issues](https://github.com/cnblogs/cli/issues)
+[Issues](https://github.com/tracer-mohist/cnblogs-cli/issues)

@@ -1,11 +1,11 @@
 [package]
 name = "cnblogs_lib"
-# WRN: Version will be updated by CI while create a tag, NERVER change this.
+# Bump this version first, then create a matching vMAJOR.MINOR.PATCH tag to release.
 version = "0.3.0"
 edition = "2024"
 description = "Cnblogs' command line tool"
 license = "MIT"
-repository = "https://github.com/cnblogs/cli"
+repository = "https://github.com/tracer-mohist/cnblogs-cli"
 keywords = ["cli", "cnblogs", "blog"]
 categories = ["command-line-utilities"]
 default-run = "cnb"
