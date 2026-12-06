@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/tracer-mohist/cnblogs-cli/blob/main/docs/development.md
     about: Environment, tasks, checks, and release dry-run.
   - name: Security vulnerability
-    url: https://github.com/tracer-mohist/cnblogs-cli/blob/main/SECURITY.md
+    url: https://github.com/tracer-mohist/cnblogs-cli/security/advisories/new
     about: Report security issues privately. Do not open a public issue.

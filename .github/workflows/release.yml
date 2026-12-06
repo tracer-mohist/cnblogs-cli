@@ -37,12 +37,15 @@ permissions:
 
 concurrency:
   group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)) && 'dry' || 'publish' }}
-  cancel-in-progress: false
+  # Cancel stacked dry-runs on the same PR/manual dry-run group; never cancel publish runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
 
 jobs:
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
@@ -110,12 +113,64 @@ jobs:
           target_commitish: ${{ needs.prepare.outputs.sha }}
           fail_on_unmatched_files: false
 
+  # Dry-run matrix: read-only token only; zip artifacts; never upload to a Release.
+  build-dry-run:
+    needs: prepare
+    if: needs.prepare.outputs.dry_run == 'true'
+    name: ${{ matrix.targets.alias }}
+    runs-on: ${{ matrix.targets.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        targets:
+          - { os: macos-latest,   target: aarch64-apple-darwin,      alias: aarch64-apple-darwin }
+          - { os: macos-latest,   target: x86_64-apple-darwin,       alias: x86_64-apple-darwin }
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Install cross-compilation tools
+        if: startsWith(matrix.targets.os, 'ubuntu')
+        uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: ${{ matrix.targets.target }}
+          runner: none
+
+      - name: Build archive (dry-run)
+        id: build
+        uses: taiki-e/upload-rust-binary-action@v1
+        with:
+          bin: cnb
+          target: ${{ matrix.targets.target }}
+          archive: cnb-${{ needs.prepare.outputs.version }}-$target
+          tar: none
+          zip: all
+          locked: true
+          dry-run: true
+          dry-run-intended: true
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          path: ${{ steps.build.outputs.zip }}
+          if-no-files-found: error
+
+  # Publish matrix: write only here, after create-release, to upload Release assets.
   build-release:
     needs: [prepare, create-release]
-    if: |
-      always() &&
-      needs.prepare.result == 'success' &&
-      (needs.prepare.outputs.dry_run == 'true' || needs.create-release.result == 'success')
+    if: needs.prepare.outputs.dry_run != 'true' && needs.create-release.result == 'success'
     name: ${{ matrix.targets.alias }}
     runs-on: ${{ matrix.targets.os }}
     timeout-minutes: 45
@@ -146,7 +201,6 @@ jobs:
           runner: none
 
       - name: Build and upload binary
-        id: build
         uses: taiki-e/upload-rust-binary-action@v1
         with:
           bin: cnb
@@ -155,15 +209,6 @@ jobs:
           tar: none
           zip: all
           locked: true
-          dry-run: ${{ needs.prepare.outputs.dry_run == 'true' }}
-          dry-run-intended: ${{ needs.prepare.outputs.dry_run == 'true' }}
+          dry-run: false
           ref: refs/tags/${{ needs.prepare.outputs.tag }}
           token: ${{ github.token }}
-
-      - name: Upload archive artifact
-        if: needs.prepare.outputs.dry_run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
-          path: ${{ steps.build.outputs.zip }}
-          if-no-files-found: error
