@@ -1,6 +1,6 @@
 [package]
 name = "cnblogs_lib"
-# Bump this version first, then create a matching vMAJOR.MINOR.PATCH tag to release.
+# Version is bumped by release-plz on the release PR; merging that PR tags vMAJOR.MINOR.PATCH.
 version = "0.3.0"
 description = "Headless, agent-first command line tool for Cnblogs (博客园)"
 edition = "2024"

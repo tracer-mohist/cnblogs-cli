@@ -27,7 +27,8 @@ The public interface for SemVer is:
 - Process exit codes
 - Credential path (`~/.cnblogs/token`)
 
-Bump `Cargo.toml` first, ensure [CHANGELOG.md](CHANGELOG.md) has a matching `## [x.y.z]` section, then tag `vMAJOR.MINOR.PATCH`. See [docs/development.md](docs/development.md).
+SemVer bumps and changelog sections are prepared by release-plz on a release PR
+(from Conventional Commit titles). See [docs/development.md](docs/development.md).
 
 ## Collaboration model
 
@@ -68,7 +69,11 @@ Blank issues are disabled; pick a template. Security vulnerabilities: see [SECUR
 
 ## Pull requests and GitHub Flow
 
-Only `main` and short-lived topic branches. Prefer **squash merge** onto `main`. The squash commit message is the **PR title**, so PR titles use Conventional Commits. There is no automated PR-title or commit-message linter in CI; keep titles conventional by review.
+Only `main` and short-lived topic branches. Prefer **squash merge** onto `main`.
+The squash commit message is the **PR title**, so PR titles must use Conventional
+Commits. CI checks the title on open/edit/synchronize; that title is what
+release-plz reads. Put breaking changes in the title with `!` (for example
+`feat!: …`).
 
 1. Branch from up-to-date `main`.
 2. Keep a coherent, independently reviewable scope; large work may be several PRs.
@@ -94,9 +99,11 @@ Breaking changes: add `!` after the type/scope and/or a `BREAKING CHANGE:` foote
 
 ## Changelog and versioning
 
-- User-visible changes belong in [CHANGELOG.md](CHANGELOG.md) ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
-- GitHub Release notes are taken from the matching CHANGELOG section at publish time.
-- Do not invent release history. Record work under **Unreleased**, then move items into a dated section when cutting a tag.
+- [CHANGELOG.md](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+- Day to day you usually do not hand-edit Unreleased; the release PR generates a
+  new version section from Conventional Commits. Fix inaccurate wording in that
+  release PR before merge. Existing history (including `0.3.0`) stays as-is.
+- GitHub Release notes come from the matching CHANGELOG section at publish time.
 
 ## License
 

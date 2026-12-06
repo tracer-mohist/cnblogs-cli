@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LICENSES/AGENTS.md` describing how third-party license texts are stored.
 - Dependabot `rust-toolchain` ecosystem and `check:rust-version` so
   `Cargo.toml` `rust-version` stays aligned with `rust-toolchain.toml`.
+- release-plz on `main`: Conventional Commits drive the next SemVer and
+  changelog section; merging the release PR tags `v*`, then the same workflow
+  calls `release.yml` to build and publish GitHub Release assets.
 
 ### Changed
 
@@ -33,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   existing tag); PRs no longer run the five-platform matrix. rust-cache and
   mise caches save only on `main`; closed PRs delete their
   `refs/pull/<n>/merge` caches.
+- `scripts/` rewritten to two focused scripts (`check/rust-version.sh`,
+  `release/verify.sh`); obsolete release helpers and `scripts/lib` removed.
+  Mise tasks call tools directly (`check:shellcheck`, `check:shfmt`,
+  `check:actionlint`, `check:zizmor`, …).
 - Formatting follows rustfmt defaults; unused `rust-fmt.toml` removed.
 - GitHub Release notes come from the matching CHANGELOG section via
   `taiki-e/create-gh-release-action`; version verify also requires that section.

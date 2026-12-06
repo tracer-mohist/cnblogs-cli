@@ -1,0 +1,10 @@
+# release-plz: version from git tags; GitHub Release is created by release.yml.
+# https://release-plz.dev/docs/config
+
+[workspace]
+git_only = true
+git_tag_enable = true
+git_tag_name = "v{{ version }}"
+git_release_enable = false
+release_always = false
+semver_check = false
