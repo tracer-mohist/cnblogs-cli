@@ -13,9 +13,8 @@ pub async fn endpoint(cmd: NewsCommand, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    api::news::list_news(&ctx.client, arg)
-        .await?
-        .into_iter()
-        .for_each(|x| ctx.terminal.writeln(x.into_format()).unwrap());
+    for x in api::news::list_news(&ctx.client, arg).await? {
+        ctx.terminal.writeln(x.into_format())?;
+    }
     Ok(())
 }

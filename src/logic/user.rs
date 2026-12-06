@@ -13,7 +13,7 @@ use crate::context::config::Cache;
 use crate::tools::http::IntoNoParseResult;
 use crate::{api, models};
 
-pub async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> anyhow::Result<()> {
+pub async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         UserAction::Follower(arg) => handle_followers(ctx, arg).await,
         UserAction::Following(arg) => handle_following(ctx, arg).await,
@@ -25,7 +25,7 @@ pub async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> anyhow::Result<()>
 }
 
 async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
-    let header_value = format!("Bearer {}", token);
+    let header_value = format!("Bearer {token}");
     let mut header = HeaderMap::new();
     header.insert(AUTHORIZATION, header_value.parse()?);
 
@@ -33,9 +33,8 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
     let resp = api::user::raw_user_info(&client).await?;
 
     if resp.status().eq(&StatusCode::UNAUTHORIZED) {
-        let _ = ctx
-            .terminal
-            .writeln(format!("Token `{}`错误。请输入正确的token。", token).red());
+        ctx.terminal
+            .writeln(format!("Token `{token}`错误。请输入正确的token。").red())?;
     }
 
     if resp.status().is_success() {
@@ -44,7 +43,7 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
 
         let mut c: Cache = p.into();
         c.token = token;
-        ctx.save_cache(c)?;
+        ctx.save_cache(&c)?;
 
         ctx.terminal
             .writeln(format!("🎉 欢迎，{}！", name.bright_green()))?;
@@ -63,7 +62,7 @@ fn handle_print_token(ctx: &mut Context) -> Result<()> {
 async fn user_info(ctx: &mut Context) -> Result<()> {
     let user = api::user::user_info(&ctx.client).await?;
     let c: Cache = user.clone().into();
-    ctx.save_cache(c)?;
+    ctx.save_cache(&c)?;
     ctx.terminal.writeln(user.format_user_info())
 }
 
@@ -82,10 +81,9 @@ async fn handle_followers(ctx: &mut Context, arg: FollowArg) -> Result<()> {
         .bright_green(),
     )?;
 
-    followers
-        .items
-        .iter()
-        .for_each(|f| ctx.terminal.writeln(f.as_format()).unwrap());
+    for f in &followers.items {
+        ctx.terminal.writeln(f.as_format())?;
+    }
     Ok(())
 }
 
@@ -98,9 +96,8 @@ async fn handle_following(ctx: &mut Context, arg: FollowArg) -> Result<()> {
         )
         .bright_green(),
     )?;
-    following
-        .items
-        .iter()
-        .for_each(|f| ctx.terminal.writeln(f.as_format()).unwrap());
+    for f in &following.items {
+        ctx.terminal.writeln(f.as_format())?;
+    }
     Ok(())
 }

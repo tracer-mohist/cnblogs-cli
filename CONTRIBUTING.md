@@ -10,11 +10,24 @@ Humans and agents follow the same collaboration model.
 
 This repository is a hard fork of [cnblogs/cli](https://github.com/cnblogs/cli) and keeps that GitHub fork relationship.
 
-- Take upstream changes **only** as selective cherry-picks. Preserve the upstream commit SHA in the cherry-pick metadata.
+- Take upstream changes **only** with `git cherry-pick -x <upstream-sha>` so the upstream commit SHA is recorded.
 - Do **not** fully sync or merge upstream as a whole.
 - Keep developing independently here unless upstream becomes complete enough for headless agent blog operations (readable code, the needed write paths, and related quality). Only then freeze this fork.
 
 Project MIT text is in [LICENSE](LICENSE). Upstream’s original MIT text is unchanged in [`LICENSES/cnblogs-cli-MIT.txt`](LICENSES/cnblogs-cli-MIT.txt).
+
+## Public interface and SemVer
+
+While the package version is `0.y.z`, this project follows Cargo’s `0.x` compatibility rules: breaking changes bump `y`, other changes bump `z`.
+
+The public interface for SemVer is:
+
+- CLI commands and their flags/arguments
+- `--json` output shape
+- Process exit codes
+- Credential path (`~/.cnblogs/token`)
+
+Bump `Cargo.toml` first, ensure [CHANGELOG.md](CHANGELOG.md) has a matching `## [x.y.z]` section, then tag `vMAJOR.MINOR.PATCH`. See [docs/development.md](docs/development.md).
 
 ## Collaboration model
 
@@ -24,14 +37,13 @@ Three levels of responsibility stay distinct. Do not conflate them.
 |-------|----------------|
 | **Issue** | Engineering **proposition**: problem or condition, expected state, verifiable acceptance criteria. Problem space only; do not lock the implementation. |
 | **Pull Request** | Independently reviewable **change unit**: objective, scope, plan, actual modifications, verification evidence. May contain multiple commits. Need not resolve an entire Issue. |
-| **Commit** | Atomic **logical step** inside a change unit. Message style is Conventional Commits (below). |
+| **Commit** | Atomic **logical step** inside a change unit. Prefer Conventional Commits for commit subjects (below). |
 
 Operational rules:
 
 - One Issue does **not** require exactly one PR; one PR does **not** require exactly one commit.
 - Link Issues from PRs for context. Use `Closes` / `Fixes` only when that PR fully meets the Issue’s acceptance criteria.
 - Issue type (**Feature** / **Bug** / **Maintenance**) classifies the proposition. It is **not** a SemVer signal.
-- SemVer follows the compatibility impact of the delivered change when cutting a release. Bump `Cargo.toml` first, then tag a matching `vMAJOR.MINOR.PATCH`. See [docs/development.md](docs/development.md).
 
 ## Development setup
 
@@ -56,7 +68,7 @@ Blank issues are disabled; pick a template. Security vulnerabilities: see [SECUR
 
 ## Pull requests and GitHub Flow
 
-Only `main` and short-lived topic branches. Prefer **squash merge** onto `main`. PR titles use Conventional Commits (same shape as commit subjects below).
+Only `main` and short-lived topic branches. Prefer **squash merge** onto `main`. The squash commit message is the **PR title**, so PR titles use Conventional Commits. There is no automated PR-title or commit-message linter in CI; keep titles conventional by review.
 
 1. Branch from up-to-date `main`.
 2. Keep a coherent, independently reviewable scope; large work may be several PRs.
@@ -66,7 +78,7 @@ Only `main` and short-lived topic branches. Prefer **squash merge** onto `main`.
 
 ## Commit messages (Conventional Commits)
 
-New commits **must** follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) `1.0.0`:
+Prefer [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) `1.0.0` for commit subjects (and for PR titles, which become the squash message):
 
 ```text
 <type>[optional scope]: <description>
@@ -78,14 +90,12 @@ New commits **must** follow [Conventional Commits](https://www.conventionalcommi
 
 Common types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `perf`, `style`.
 
-Breaking changes: add `!` after the type/scope and/or a `BREAKING CHANGE:` footer. Past history is not rewritten; only new commits need this format.
-
-Pull request titles on this repository are linted the same way.
+Breaking changes: add `!` after the type/scope and/or a `BREAKING CHANGE:` footer. Past history is not rewritten.
 
 ## Changelog and versioning
 
 - User-visible changes belong in [CHANGELOG.md](CHANGELOG.md) ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/)).
-- Releases use [Semantic Versioning](https://semver.org/) tags `vMAJOR.MINOR.PATCH`. See [docs/development.md](docs/development.md).
+- GitHub Release notes are taken from the matching CHANGELOG section at publish time.
 - Do not invent release history. Record work under **Unreleased**, then move items into a dated section when cutting a tag.
 
 ## License

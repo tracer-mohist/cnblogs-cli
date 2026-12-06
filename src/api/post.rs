@@ -22,8 +22,6 @@ pub async fn list_someone_post(
         .into_anyhow_result()
 }
 
-pub async fn show_post_detail() {}
-
 /// 获取指定用户的随笔列表（支持分页）
 ///
 /// ## 参数
@@ -47,7 +45,7 @@ pub async fn raw_list_someone_post(
 }
 
 pub async fn raw_show_post(c: &Client, id: u64) -> Result<Response> {
-    let url = format!("{}/{}/body", BLOG_POST_PREFIX, id);
+    let url = format!("{BLOG_POST_PREFIX}/{id}/body");
     c.get(url).send().await.into_anyhow_result()
 }
 

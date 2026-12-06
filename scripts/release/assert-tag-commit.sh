@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # After checkout, assert the release tag and HEAD relationship.
-# Usage: assert-tag-commit.sh <tag>
+# Usage: assert-tag-commit.sh [tag]
+# Tag may be passed as $1 or via env TAG.
 # Env:
 #   DRY_RUN=true|false
 #   CREATE_TAG=true|false
@@ -14,11 +15,14 @@ source "${SCRIPT_DIR}/../lib/common.sh"
 cd_repo_root
 require_cmd git
 
-if [[ $# -ne 1 ]]; then
-  usage_error "Usage: $0 <tag>"
+if [[ $# -eq 1 ]]; then
+  TAG="$1"
+elif [[ $# -eq 0 && -n "${TAG:-}" ]]; then
+  :
+else
+  usage_error "Usage: $0 <tag>  (or set TAG in the environment)"
 fi
 
-TAG="$1"
 DRY_RUN="${DRY_RUN:-false}"
 CREATE_TAG="${CREATE_TAG:-false}"
 EVENT_NAME="${EVENT_NAME:-}"

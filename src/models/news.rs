@@ -15,7 +15,7 @@ pub struct NewsInfo {
     pub view_count: u64,
     pub comment_count: u64,
     pub digg_count: u64,
-    #[serde(with = "crate::tools::timer::rfc3339_or_naive")]
+    #[serde(with = "crate::tools::rfc3339_or_naive")]
     pub date_added: DateTime<Utc>,
 }
 
@@ -53,6 +53,6 @@ mod tests {
             }"#;
 
         let aa: NewsInfo = serde_json::from_str(a).unwrap();
-        assert_eq!(aa.id, 813264);
+        assert_eq!(aa.id, 813_264);
     }
 }

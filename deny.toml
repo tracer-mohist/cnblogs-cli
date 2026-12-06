@@ -1,0 +1,46 @@
+# cargo-deny configuration for cnblogs-cli.
+# https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+  # Direct dependency; no maintained drop-in without a larger API change.
+  { id = "RUSTSEC-2026-0543", reason = "chrono is still required for CLI date display; revisit when migrating clocks" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "OpenSSL",
+]
+
+# Inherited dependency; replacing html2md is out of scope this round.
+[[licenses.exceptions]]
+crate = "html2md"
+allow = ["GPL-3.0-or-later"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+highlight = "all"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

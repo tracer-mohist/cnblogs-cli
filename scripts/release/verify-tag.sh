@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Fail if the version tag does not match Cargo.toml.
+# Fail if the version tag does not match Cargo.toml, or CHANGELOG lacks that section.
 # Usage: verify-tag.sh <tag>
 # Accepts vMAJOR.MINOR.PATCH with optional pre-release suffix.
+# Tag may also come from env TAG when no argument is given (CI).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,11 +11,14 @@ source "${SCRIPT_DIR}/../lib/common.sh"
 
 cd_repo_root
 
-if [[ $# -ne 1 ]]; then
-  usage_error "Usage: $0 <tag>"
+if [[ $# -eq 1 ]]; then
+  TAG="$1"
+elif [[ $# -eq 0 && -n "${TAG:-}" ]]; then
+  :
+else
+  usage_error "Usage: $0 <tag>  (or set TAG in the environment)"
 fi
 
-TAG="$1"
 TAG="$(printf '%s' "${TAG}" | tr -d '[:space:]')"
 case "${TAG}" in
   v*) ;;
@@ -35,8 +39,16 @@ if [[ "${VERSION}" != "${CARGO_VERSION}" ]]; then
   fail "Tag ${TAG} does not match Cargo.toml version ${CARGO_VERSION}"
 fi
 
-printf 'release:verify OK tag=%s version=%s\n' "${TAG}" "${VERSION}"
-# Structured output for CI consumers.
+if [[ ! -f CHANGELOG.md ]]; then
+  fail "CHANGELOG.md is missing"
+fi
+
+# Keep a Changelog section header for this version must exist before release/dry-run.
+if ! grep -Eq "^## \[${VERSION}\]" CHANGELOG.md; then
+  fail "CHANGELOG.md has no '## [${VERSION}]' section. Add it before releasing or dry-running this version."
+fi
+
+printf 'release:verify OK tag=%s version=%s changelog=ok\n' "${TAG}" "${VERSION}"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
     echo "tag=${TAG}"

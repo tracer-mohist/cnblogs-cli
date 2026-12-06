@@ -5,7 +5,7 @@ pub fn tag_lucky(is_lucky: bool) -> String {
     if is_lucky {
         "[幸运星]".yellow().to_string()
     } else {
-        "".to_string()
+        String::new()
     }
 }
 
@@ -34,8 +34,8 @@ pub fn tag_sender(i: u8) -> String {
 
 pub fn tag_comment_count(c: u64) -> String {
     if c > 0 {
-        format!("[{}评论]", c)
+        format!("[{c}评论]")
     } else {
-        "".to_string()
+        String::new()
     }
 }

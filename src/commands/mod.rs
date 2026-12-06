@@ -56,10 +56,10 @@ impl fmt::Display for Style {
 fn validate_non_zero_id(s: &str) -> Result<u64, String> {
     let id = s
         .parse::<u64>()
-        .map_err(|_| format!("'{}' 不是有效的数字", s))?;
+        .map_err(|_err| format!("'{s}' 不是有效的数字"))?;
 
     if id == 0 {
-        Err("ID不能为0".to_string())
+        Err("ID不能为0".to_owned())
     } else {
         Ok(id)
     }
@@ -68,10 +68,10 @@ fn validate_non_zero_id(s: &str) -> Result<u64, String> {
 pub fn validate_non_string(s: &str) -> Result<String, String> {
     let res = s
         .parse::<String>()
-        .map_err(|_| format!("'{}' 不是有效的字符串", s))?;
+        .map_err(|_err| format!("'{s}' 不是有效的字符串"))?;
 
     if res.is_empty() {
-        Err("ID不能为0".to_string())
+        Err("ID不能为0".to_owned())
     } else {
         Ok(res)
     }

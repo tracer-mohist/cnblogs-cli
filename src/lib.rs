@@ -1,5 +1,5 @@
 //!
-//! 博客园 API和cli的封装
+//! 博客园 API 和 CLI 的封装。
 //!
 
 pub mod api;

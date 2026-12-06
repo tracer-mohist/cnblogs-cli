@@ -11,4 +11,4 @@ pub mod post;
 pub mod urls;
 pub mod user;
 
-pub struct Client {}
+pub struct Client;

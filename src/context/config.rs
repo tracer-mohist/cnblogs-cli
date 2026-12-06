@@ -51,7 +51,7 @@ impl From<UserInfo> for Cache {
             blog_id: value.blog_id,
             blog_app: value.blog_app,
             username: value.display_name,
-            token: "".to_string(),
+            token: String::new(),
         }
     }
 }
@@ -106,7 +106,7 @@ impl CacheDir {
     pub fn ensure_file(&self) -> Result<()> {
         let p = self.full_cache_file();
         if !p.exists() {
-            fs::File::create(p)?;
+            File::create(p)?;
         }
         Ok(())
     }

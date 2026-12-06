@@ -25,7 +25,6 @@ clap = { version = "4.5.54", features = ["derive", "wrap_help"] }
 const_format = "0.2.35"
 home = "0.5.12"
 html2md = "0.2.15"
-lazy_static = "1.5.0"
 owo-colors = "4.2.3"
 regex = "1.12.2"
 reqwest = { version = "0.13.1", features = ["json", "query", "form"] }
@@ -33,6 +32,73 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 termimad = "0.34.1"
 tokio = { version = "1.49.0", features = ["full"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+let_underscore_drop = "warn"
+unit_bindings = "warn"
+single_use_lifetimes = "warn"
+redundant_lifetimes = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+# Groups first (negative priority so single lints override).
+pedantic = { level = "warn", priority = -2 }
+cargo = { level = "warn", priority = -2 }
+
+# Document/noise allows (mainstream precedent).
+missing_errors_doc = "allow" # API docs noise for this CLI
+missing_panics_doc = "allow" # same
+must_use_candidate = "allow" # same
+module_name_repetitions = "allow" # feature-shaped names repeat
+struct_excessive_bools = "allow" # clap option structs
+multiple_crate_versions = "allow" # transitive; cargo-deny bans warn
+
+# Restriction / nursery (selected).
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+indexing_slicing = "warn"
+string_slice = "warn"
+map_err_ignore = "warn"
+let_underscore_must_use = "warn"
+unused_result_ok = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+exit = "warn"
+shadow_unrelated = "warn"
+shadow_reuse = "warn"
+shadow_same = "warn"
+as_conversions = "warn"
+str_to_string = "warn"
+string_add = "warn"
+if_then_some_else_none = "warn"
+unseparated_literal_suffix = "warn"
+use_self = "warn"
+self_named_module_files = "warn"
+inline_modules = "warn"
+iter_over_hash_type = "warn"
+rest_pat_in_fully_bound_structs = "warn"
+empty_structs_with_brackets = "warn"
+unneeded_field_pattern = "warn"
+same_name_method = "warn"
+error_impl_error = "warn"
+clone_on_ref_ptr = "warn"
+rc_buffer = "warn"
+rc_mutex = "warn"
+mem_forget = "warn"
+needless_raw_strings = "warn"
+redundant_clone = "warn"
+tests_outside_test_module = "warn"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
 
 [profile.release]
 lto = true
