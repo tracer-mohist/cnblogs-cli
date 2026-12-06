@@ -1,12 +1,12 @@
-pub mod html_md;
-pub mod http;
-pub mod rfc3339_or_naive;
-pub mod strings;
-pub mod timer;
+pub(crate) mod html_md;
+pub(crate) mod http;
+pub(crate) mod rfc3339_or_naive;
+pub(crate) mod strings;
+pub(crate) mod timer;
 
 use anyhow::Result;
 
-pub trait IntoAnyhowResult<T> {
+pub(crate) trait IntoAnyhowResult<T> {
     fn into_anyhow_result(self) -> Result<T>;
 }
 

@@ -3,26 +3,26 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct UserInfo {
-    pub user_id: String,
+pub(crate) struct UserInfo {
+    pub(crate) user_id: String,
     #[serde(rename = "SpaceUserID")]
-    pub space_user_id: u64,
-    pub account_id: u64,
-    pub blog_id: u64,
-    pub display_name: String,
-    pub face: String,
-    pub avatar: String,
-    pub seniority: String,
-    pub blog_app: String,
-    pub following_count: u64,
-    pub follower_count: u64,
-    pub is_vip: bool,
-    pub joined: String,
+    pub(crate) space_user_id: u64,
+    pub(crate) account_id: u64,
+    pub(crate) blog_id: u64,
+    pub(crate) display_name: String,
+    pub(crate) face: String,
+    pub(crate) avatar: String,
+    pub(crate) seniority: String,
+    pub(crate) blog_app: String,
+    pub(crate) following_count: u64,
+    pub(crate) follower_count: u64,
+    pub(crate) is_vip: bool,
+    pub(crate) joined: String,
 }
 
 impl UserInfo {
     /// 提取公共的用户信息格式化逻辑
-    pub fn format_user_info(&self) -> String {
+    pub(crate) fn format_user_info(&self) -> String {
         let mut info = Vec::new();
 
         info.push(if self.is_vip {
@@ -46,15 +46,15 @@ impl UserInfo {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct FollowInfo {
-    pub alias: String,
-    pub space_user_id: u64,
-    pub display_name: String,
-    pub blog_app: Option<String>,
+pub(crate) struct FollowInfo {
+    pub(crate) alias: String,
+    pub(crate) space_user_id: u64,
+    pub(crate) display_name: String,
+    pub(crate) blog_app: Option<String>,
 }
 
 impl FollowInfo {
-    pub fn as_format(&self) -> String {
+    pub(crate) fn as_format(&self) -> String {
         format!(
             "{name}   [#{id}]   [{blog}]",
             name = self.display_name.bright_blue(),
@@ -73,7 +73,7 @@ impl FollowInfo {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub struct UserFollow {
-    pub items: Vec<FollowInfo>,
-    pub total_count: u64,
+pub(crate) struct UserFollow {
+    pub(crate) items: Vec<FollowInfo>,
+    pub(crate) total_count: u64,
 }

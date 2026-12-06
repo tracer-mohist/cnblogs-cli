@@ -1,7 +1,7 @@
 // use colored::Colorize;
 use owo_colors::OwoColorize;
 
-pub fn tag_lucky(is_lucky: bool) -> String {
+pub(crate) fn tag_lucky(is_lucky: bool) -> String {
     if is_lucky {
         "[幸运星]".yellow().to_string()
     } else {
@@ -9,7 +9,7 @@ pub fn tag_lucky(is_lucky: bool) -> String {
     }
 }
 
-pub fn tag_public(is_private: bool) -> String {
+pub(crate) fn tag_public(is_private: bool) -> String {
     if is_private {
         "[未公开]".yellow().to_string()
     } else {
@@ -17,7 +17,7 @@ pub fn tag_public(is_private: bool) -> String {
     }
 }
 
-pub fn tag_sender(i: u8) -> String {
+pub(crate) fn tag_sender(i: u8) -> String {
     match i {
         0 => "[none]".blue().to_string(),
         1 => "[ms]".blue().to_string(),
@@ -27,12 +27,12 @@ pub fn tag_sender(i: u8) -> String {
         6 => "[mobile]".blue().to_string(),
         8 => "[web]".blue().to_string(),
         9 => "[vscode]".blue().to_string(),
-        13 => "[cnb]".blue().to_string(),
+        13 => "[cnblogs]".blue().to_string(),
         _ => "[unknow]".blue().to_string(),
     }
 }
 
-pub fn tag_comment_count(c: u64) -> String {
+pub(crate) fn tag_comment_count(c: u64) -> String {
     if c > 0 {
         format!("[{c}评论]")
     } else {

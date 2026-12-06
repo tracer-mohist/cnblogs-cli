@@ -8,7 +8,7 @@ use crate::{
     tools::IntoAnyhowResult,
 };
 
-pub async fn list_someone_post(
+pub(crate) async fn list_someone_post(
     c: &Client,
     blog_app: &String,
     params: impl Serialize + Send + Sync,
@@ -35,7 +35,7 @@ pub async fn list_someone_post(
 /// 参数应实现 `Serialize` trait，通常包含：
 /// - `pageIndex`: u64 - 页码（从0或1开始，取决于API规范）
 /// - `pageSize`: u64 - 每页记录数
-pub async fn raw_list_someone_post(
+pub(crate) async fn raw_list_someone_post(
     c: &Client,
     blog_app: &String,
     params: impl Serialize + Send + Sync,
@@ -44,7 +44,7 @@ pub async fn raw_list_someone_post(
     c.get(url).query(&params).send().await.into_anyhow_result()
 }
 
-pub async fn raw_show_post(c: &Client, id: u64) -> Result<Response> {
+pub(crate) async fn raw_show_post(c: &Client, id: u64) -> Result<Response> {
     let url = format!("{BLOG_POST_PREFIX}/{id}/body");
     c.get(url).send().await.into_anyhow_result()
 }
@@ -56,7 +56,7 @@ pub async fn raw_show_post(c: &Client, id: u64) -> Result<Response> {
 /// - `c`: 已初始化的HTTP客户端实例
 /// - `blog_app`: 博客园的博客名称
 /// - `id`: 随笔ID
-pub async fn raw_list_comments(
+pub(crate) async fn raw_list_comments(
     c: &Client,
     blog_app: &String,
     id: u64,
@@ -69,7 +69,7 @@ pub async fn raw_list_comments(
         .into_anyhow_result()
 }
 
-pub async fn raw_create_comment(
+pub(crate) async fn raw_create_comment(
     c: &Client,
     blog_app: &String,
     id: u64,
@@ -82,7 +82,7 @@ pub async fn raw_create_comment(
         .into_anyhow_result()
 }
 
-// pub async fn raw_post_detail(c: &Client, id: u64) -> Result<Response> {
+// pub(crate) async fn raw_post_detail(c: &Client, id: u64) -> Result<Response> {
 //     let url = format!("{}/{}", BLOG_BACKEND_POST, id);
 //     c.get(url).send().await.into_anyhow_result()
 // }

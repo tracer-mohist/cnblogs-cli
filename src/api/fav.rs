@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{api::urls::OPENAPI, models::fav::FavInfo, tools::IntoAnyhowResult};
 
-pub async fn list_bookmarks(
+pub(crate) async fn list_bookmarks(
     c: &Client,
     page: impl Serialize + Send + Sync,
 ) -> Result<Vec<FavInfo>> {
@@ -15,7 +15,7 @@ pub async fn list_bookmarks(
         .into_anyhow_result()
 }
 
-pub async fn raw_list_bookmarks(
+pub(crate) async fn raw_list_bookmarks(
     c: &Client,
     page: impl Serialize + Send + Sync,
 ) -> Result<Response> {

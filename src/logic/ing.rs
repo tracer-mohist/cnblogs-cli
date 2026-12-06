@@ -13,7 +13,7 @@ use crate::{
     },
 };
 
-pub async fn endpoint(cmd: IngAction, ctx: &mut Context) -> Result<()> {
+pub(crate) async fn endpoint(cmd: IngAction, ctx: &mut Context) -> Result<()> {
     match cmd {
         IngAction::List(action) => handle_list_action(action, ctx).await?,
         IngAction::Create(action) => handle_create_action(action, ctx).await?,

@@ -6,7 +6,7 @@ use serde_json::json;
 use crate::commands::validate_non_zero_id;
 
 #[derive(ValueEnum, Clone, Debug, PartialEq, Eq)]
-pub enum IngType {
+pub(crate) enum IngType {
     #[clap(name = "all", help = "查询所有闪存内容")]
     All,
     /// following 简写查询关注的人的闪存
@@ -33,7 +33,7 @@ pub enum IngType {
 }
 
 impl IngType {
-    pub const fn as_str(&self) -> &str {
+    pub(crate) const fn as_str(&self) -> &str {
         match self {
             Self::All => "all",
             Self::Following => "following",
@@ -49,7 +49,7 @@ impl IngType {
 
 /// 闪存的发布，查询，删除，评论等操作
 #[derive(Debug, Subcommand)]
-pub enum IngAction {
+pub(crate) enum IngAction {
     Create(IngContent),
     Delete(IngDelete),
     List(IngListArg),
@@ -59,21 +59,21 @@ pub enum IngAction {
 
 /// 浏览闪存，可结合type和option进一步筛选。
 #[derive(Debug, Args, Serialize)]
-pub struct IngListArg {
+pub(crate) struct IngListArg {
     /// 闪存查询类型（可选值：all/following/mention/my/comments/recent-comments/my-comments/tag）
     #[clap(value_enum, default_value_t = IngType::All)]
     #[serde(skip)]
-    pub r#type: IngType,
+    pub(crate) r#type: IngType,
 
     /// 分页页码（从1开始）
     #[arg(long = "page-index", default_value_t = 1)]
     #[serde(rename = "pageIndex")]
-    pub page_index: u64,
+    pub(crate) page_index: u64,
 
     /// 每页显示的条数，默认20
     #[arg(long = "page-size", default_value_t = 20)]
     #[serde(rename = "pageSize")]
-    pub page_size: u64,
+    pub(crate) page_size: u64,
 
     /// 按照标签名查询，注意 仅当type=tag时，标签名必须。其余可选。
     #[arg(
@@ -82,7 +82,7 @@ pub struct IngListArg {
         value_parser = NonEmptyStringValueParser::new(),
     )]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tag: Option<String>,
+    pub(crate) tag: Option<String>,
 
     /// no commnet，关闭评论，只显示闪存。
     #[arg(
@@ -91,25 +91,25 @@ pub struct IngListArg {
         // help = "no-comment，用于控制是否显示评论。"
     )]
     #[serde(skip)]
-    pub no_comment: bool,
+    pub(crate) no_comment: bool,
 }
 
 /// 发布闪存，操作示例：
 ///
-/// cnb ing create "Hello World"
+/// cnblogs ing create "Hello World"
 ///
-/// cnb ing create --tag "lucky"
+/// cnblogs ing create --tag "lucky"
 ///
-/// cnb ing create "Hello World" --tag lucky --tag cnb
+/// cnblogs ing create "Hello World" --tag lucky --tag cnblogs
 #[derive(Debug, Args)]
-pub struct IngContent {
+pub(crate) struct IngContent {
     /// 闪存正文，闪存内容空时，tag为必须
     #[clap(value_parser = NonEmptyStringValueParser::new())]
-    pub content: Option<String>,
+    pub(crate) content: Option<String>,
 
     /// content是否公开，默认公开
     #[arg(long = "is-private", short = 'p')]
-    pub is_private: bool,
+    pub(crate) is_private: bool,
 
     /// tag标签，可选，如lucky，python
     #[arg(short = 't',
@@ -117,11 +117,11 @@ pub struct IngContent {
         // required_if_eq("content", "None"),
         requires_if("false", "content"),
         value_parser = NonEmptyStringValueParser::new())]
-    pub tag: Vec<String>,
+    pub(crate) tag: Vec<String>,
 }
 
 impl IngContent {
-    pub fn to_json(self) -> impl Serialize {
+    pub(crate) fn to_json(self) -> impl Serialize {
         let mut content = String::new();
         for x in &self.tag {
             if x.contains('[') && x.contains(']') {
@@ -144,7 +144,7 @@ impl IngContent {
         })
     }
 
-    pub fn validate(&self) -> anyhow::Result<()> {
+    pub(crate) fn validate(&self) -> anyhow::Result<()> {
         if self.content.is_none() && self.tag.is_empty() {
             return Err(anyhow!("当 content 为空时，tag 必须提供"));
         }
@@ -155,39 +155,39 @@ impl IngContent {
 /// 根据提供的闪存id删除对应闪存
 /// 也可以同时提供闪存id和commentid删除对应的评论
 #[derive(Debug, Args)]
-pub struct IngDelete {
+pub(crate) struct IngDelete {
     #[arg(
         required = true,
         // value_delimiter = ',',
         value_parser = validate_non_zero_id,
         help = "要删除的ID列表（用逗号分隔），不能包含0"
     )]
-    pub id: u64,
+    pub(crate) id: u64,
 
     #[arg(long = "cid", help = "根据闪存id和commentid删除评论。", value_parser = validate_non_zero_id)]
-    pub comment_id: Option<u64>,
+    pub(crate) comment_id: Option<u64>,
 }
 
 /// 评论回复，to实现@功能，
 #[derive(Debug, Args)]
-pub struct IngReplayContent {
+pub(crate) struct IngReplayContent {
     #[clap(value_parser = NonEmptyStringValueParser::new())]
-    pub content: String,
+    pub(crate) content: String,
 
     #[arg(long, value_parser = validate_non_zero_id, required = true)]
-    pub id: u64,
+    pub(crate) id: u64,
     // #[arg(long = "to", short = 't', value_parser = NonEmptyStringValueParser::new())]
-    // pub to: Vec<String>,
+    // pub(crate) to: Vec<String>,
 }
 
 /// 根据ID展示闪存
 #[derive(Debug, Args)]
-pub struct IngShowDetail {
+pub(crate) struct IngShowDetail {
     /// 闪存ID
     #[clap(value_parser =validate_non_zero_id)]
-    pub id: u64,
+    pub(crate) id: u64,
 
     /// 是否显示评论
     #[arg(long, short = 'c', default_value_t = false)]
-    pub comments: bool,
+    pub(crate) comments: bool,
 }

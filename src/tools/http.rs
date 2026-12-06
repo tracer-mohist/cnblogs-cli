@@ -3,11 +3,7 @@ use reqwest::Response;
 
 use crate::models::NoParseResult;
 
-#[expect(
-    async_fn_in_trait,
-    reason = "trait implemented for reqwest::Response with async JSON parsing"
-)]
-pub trait IntoNoParseResult {
+pub(crate) trait IntoNoParseResult {
     async fn into_no_parse_result(self) -> Result<NoParseResult>;
 }
 

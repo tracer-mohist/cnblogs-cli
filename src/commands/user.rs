@@ -5,14 +5,14 @@
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
 
 #[derive(Debug, Args)]
-pub struct UserCommand {
+pub(crate) struct UserCommand {
     #[clap(subcommand)]
-    pub commands: UserAction,
+    pub(crate) commands: UserAction,
 }
 
 /// 提供通过access token登录，状态查询，退出，显示当前token功能
 #[derive(Debug, Subcommand)]
-pub enum UserAction {
+pub(crate) enum UserAction {
     /// 查看用户粉丝列表
     Follower(FollowArg),
     /// 查看用户关注列表
@@ -31,14 +31,14 @@ pub enum UserAction {
 }
 
 #[derive(serde::Serialize, Debug, Args)]
-pub struct FollowArg {
+pub(crate) struct FollowArg {
     /// 分页页码（从1开始）
     #[arg(long = "page-index", default_value_t = 1)]
     #[serde(rename = "pageIndex")]
-    pub page_index: u64,
+    pub(crate) page_index: u64,
 
     /// 每页显示的条数，默认20
     #[arg(long = "page-size", default_value_t = 20)]
     #[serde(rename = "pageSize")]
-    pub page_size: u64,
+    pub(crate) page_size: u64,
 }

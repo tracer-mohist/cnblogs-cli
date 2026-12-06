@@ -22,7 +22,7 @@ fn icon_alt_regex() -> &'static regex::Regex {
 
 /// 如果文本中还有a标签链接，则进一步处理，将超链接替换成链接内容，
 /// 主要是针对@xxx情况。
-pub trait ExtractAtPeople {
+pub(crate) trait ExtractAtPeople {
     fn extract_name(self) -> Result<String>;
 }
 
@@ -60,7 +60,7 @@ impl ExtractAtPeople for String {
     }
 }
 
-pub trait ExtractIconAlt {
+pub(crate) trait ExtractIconAlt {
     fn extract_tag(self) -> Result<String>;
 }
 

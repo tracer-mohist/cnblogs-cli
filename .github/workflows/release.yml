@@ -83,9 +83,9 @@ jobs:
         id: build
         uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
-          bin: cnb
+          bin: cnblogs
           target: ${{ matrix.targets.target }}
-          archive: cnb-${{ needs.prepare.outputs.version }}-$target
+          archive: cnblogs-${{ needs.prepare.outputs.version }}-$target
           tar: none
           zip: all
           locked: true
@@ -96,7 +96,7 @@ jobs:
       - name: Upload archive artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
           path: ${{ steps.build.outputs.zip }}
           if-no-files-found: error
 
@@ -147,7 +147,7 @@ jobs:
       - name: Download archive artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
           path: dist
 
       - name: Upload asset to GitHub Release

@@ -8,22 +8,22 @@ use crate::tools::html_md::html_to_markdown;
 #[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 #[serde(rename_all = "PascalCase")]
-pub struct PostInfo {
-    pub id: u64,
-    pub title: String,
-    pub url: String,
-    pub description: String,
-    pub author: String,
-    pub blog_app: String,
-    pub avatar: String,
-    pub post_date: DateTime,
-    pub view_count: u32,
-    pub comment_count: u32,
-    pub digg_count: u32,
+pub(crate) struct PostInfo {
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) description: String,
+    pub(crate) author: String,
+    pub(crate) blog_app: String,
+    pub(crate) avatar: String,
+    pub(crate) post_date: DateTime,
+    pub(crate) view_count: u32,
+    pub(crate) comment_count: u32,
+    pub(crate) digg_count: u32,
 }
 
 impl PostInfo {
-    pub fn into_format(self) -> String {
+    pub(crate) fn into_format(self) -> String {
         let view_count = if self.view_count != 0 {
             format!("[阅读数：{}]", self.view_count)
         } else {
@@ -51,11 +51,11 @@ impl PostInfo {
         )
     }
 
-    pub fn as_markdown_header(&self) -> String {
+    pub(crate) fn as_markdown_header(&self) -> String {
         format!("# {title}\n", title = self.title)
     }
 
-    pub fn as_markdown_foot(&self) -> String {
+    pub(crate) fn as_markdown_foot(&self) -> String {
         format!(
             "\n[阅读数：{vc}]  [评论数：{cc}]  [点赞数：{dc}]  [创建时间：{time}]",
             vc = self.view_count,
@@ -66,13 +66,13 @@ impl PostInfo {
     }
 }
 
-pub struct PostContent {
-    pub info: PostInfo,
-    pub content: String,
+pub(crate) struct PostContent {
+    pub(crate) info: PostInfo,
+    pub(crate) content: String,
 }
 
 impl PostContent {
-    pub fn into_format(self) -> Result<String> {
+    pub(crate) fn into_format(self) -> Result<String> {
         let body = html_to_markdown(&self.content)?;
 
         Ok(format!(

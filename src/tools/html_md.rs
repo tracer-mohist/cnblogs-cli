@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 
 /// Convert Cnblogs HTML body fragments to Markdown.
-pub fn html_to_markdown(html: &str) -> Result<String> {
+pub(crate) fn html_to_markdown(html: &str) -> Result<String> {
     htmd::convert(html).context("failed to convert HTML to Markdown")
 }
 
