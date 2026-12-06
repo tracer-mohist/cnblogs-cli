@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::shared::config::{Cache, CacheDir};
+use crate::shared::config::{Cache, CacheDir, resolve_openapi_token};
 use crate::shared::error::Result;
 use crate::shared::http::ApiClient;
 use crate::shared::output::Terminal;
@@ -21,8 +21,8 @@ impl Context {
         let buf = path.read()?;
         let cache = Cache::from_bytes(&buf).unwrap_or_default();
         let terminal = Terminal::new();
-        let token = (!cache.token.is_empty()).then_some(cache.token.as_str());
-        let client = ApiClient::new(token)?;
+        let (token, _) = resolve_openapi_token(&cache);
+        let client = ApiClient::new(token.as_deref())?;
 
         Ok(Self {
             terminal,
@@ -41,15 +41,22 @@ impl Context {
         self.terminal.writeln(msg)
     }
 
-    /// 清空缓存信息
+    /// Clear the credential file. Environment variables are not modified.
     pub(crate) fn clean(&self) -> Result<()> {
         let c = Cache::default();
         let buf = c.to_bytes()?;
         self.path.write(&buf)
     }
 
-    /// 保存之缓存文件
+    /// Persist cache to `~/.cnblogs/token` (Unix mode `0600`).
     pub(crate) fn save_cache(&self, cache: &Cache) -> Result<()> {
         self.path.write(&cache.to_bytes()?)
+    }
+
+    /// Rebuild the `OpenAPI` client from the current effective token resolution.
+    pub(crate) fn refresh_openapi_client(&mut self) -> Result<()> {
+        let (token, _) = resolve_openapi_token(&self.cache);
+        self.client = ApiClient::new(token.as_deref())?;
+        Ok(())
     }
 }

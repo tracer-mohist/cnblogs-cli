@@ -21,7 +21,19 @@ cargo build --release --bin cnblogs
 cnblogs --help
 ```
 
-Put a personal access token in `~/.cnblogs/token` (see `cnblogs --help` for commands).
+Authenticate with an OpenAPI personal access token (from
+[account tokens](https://account.cnblogs.com/settings/tokens)):
+
+```sh
+export CNBLOGS_TOKEN=…          # preferred
+# or:
+cnblogs user login YOUR_PAT
+```
+
+Credentials are stored in `~/.cnblogs/token` (Unix mode `0600`). MetaWeblog
+writes use a separate token (`CNBLOGS_METAWEBLOG_TOKEN` or
+`cnblogs user login --metaweblog-token …`). See `cnblogs user --help` and
+[docs/architecture.md](docs/architecture.md).
 
 ## Docs
 

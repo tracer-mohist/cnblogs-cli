@@ -30,7 +30,20 @@ impl From<UserInfo> for Cache {
             blog_app: value.blog_app,
             username: value.display_name,
             token: String::new(),
+            metaweblog_token: String::new(),
         }
+    }
+}
+
+impl Cache {
+    /// Copy profile fields from API user info; leave `OpenAPI` / `MetaWeblog` secrets unchanged.
+    pub(crate) fn apply_user_info(&mut self, user: &UserInfo) {
+        self.apply_user_profile(
+            user.account_id,
+            user.blog_id,
+            user.blog_app.clone(),
+            user.display_name.clone(),
+        );
     }
 }
 

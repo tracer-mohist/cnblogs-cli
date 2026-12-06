@@ -8,6 +8,41 @@
 use std::process::Command;
 
 #[test]
+fn json_status_unauthenticated_is_authenticated_false() {
+    let bin = env!("CARGO_BIN_EXE_cnblogs");
+    let home = std::env::temp_dir().join(format!(
+        "cnblogs-status-home-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    drop(std::fs::remove_dir_all(&home));
+    std::fs::create_dir_all(&home).expect("temp home");
+
+    let output = Command::new(bin)
+        .args(["--json", "user", "status"])
+        .env("HOME", &home)
+        .env_remove("CNBLOGS_TOKEN")
+        .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
+        .env_remove("CNBLOGS_BLOG_APP")
+        .output()
+        .expect("spawn cnblogs");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("stdout must be JSON");
+    assert_eq!(value["authenticated"], false);
+    assert_eq!(value["token_source"], "none");
+    drop(std::fs::remove_dir_all(&home));
+}
+
+#[test]
 fn json_usage_error_has_empty_stdout_and_json_stderr() {
     let bin = env!("CARGO_BIN_EXE_cnblogs");
     let output = Command::new(bin)
