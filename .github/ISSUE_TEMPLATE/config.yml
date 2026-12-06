@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Contributing guide
+    url: https://github.com/tracer-mohist/cnblogs-cli/blob/main/CONTRIBUTING.md
+    about: Fork policy, GitHub Flow, issue and PR norms.
   - name: Development docs
     url: https://github.com/tracer-mohist/cnblogs-cli/blob/main/docs/development.md
     about: Environment, tasks, checks, and release dry-run.
