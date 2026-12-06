@@ -16,8 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `clippy.toml`, and `cargo deny` (`check:deny`) for licenses, advisories, and
   duplicate crates.
 - Dependabot (monthly) for Cargo and GitHub Actions; zizmor in workflow checks.
+- `LICENSES/AGENTS.md` describing how third-party license texts are stored.
 
 ### Changed
+
+- Upstream cnblogs/cli MIT text moved to `LICENSES/cnblogs/cli/LICENSE`
+  (byte-identical rename into the `<owner>/<repo>/LICENSE` layout).
+
 
 - Tool and task entry unified on [mise](https://mise.jdx.dev); local and CI
   checks share `mise run check` (PR #1).

@@ -14,7 +14,7 @@ This repository is a hard fork of [cnblogs/cli](https://github.com/cnblogs/cli) 
 - Do **not** fully sync or merge upstream as a whole.
 - Keep developing independently here unless upstream becomes complete enough for headless agent blog operations (readable code, the needed write paths, and related quality). Only then freeze this fork.
 
-Project MIT text is in [LICENSE](LICENSE). Upstream’s original MIT text is unchanged in [`LICENSES/cnblogs-cli-MIT.txt`](LICENSES/cnblogs-cli-MIT.txt).
+Project MIT text is in [LICENSE](LICENSE). Upstream’s original MIT text is unchanged in [`LICENSES/cnblogs/cli/LICENSE`](LICENSES/cnblogs/cli/LICENSE). See [LICENSES/AGENTS.md](LICENSES/AGENTS.md) for how third-party licenses are kept.
 
 ## Public interface and SemVer
 

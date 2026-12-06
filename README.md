@@ -32,4 +32,4 @@ Put a personal access token in `~/.cnblogs/token` (see `cnb --help` for commands
 
 ## License
 
-[MIT](LICENSE) © tracer-mohist. Upstream [cnblogs/cli](https://github.com/cnblogs/cli) remains MIT; its original license text is kept unchanged under [`LICENSES/cnblogs-cli-MIT.txt`](LICENSES/cnblogs-cli-MIT.txt).
+[MIT](LICENSE) © tracer-mohist. Upstream [cnblogs/cli](https://github.com/cnblogs/cli) remains MIT; its original license text is kept unchanged under [`LICENSES/cnblogs/cli/LICENSE`](LICENSES/cnblogs/cli/LICENSE).
