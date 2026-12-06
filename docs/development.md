@@ -80,8 +80,9 @@ Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml):
 
-- Publishes on `v*` tags, or on manual dispatch
+- Publishes on `v*` tags, or on manual dispatch without `dry_run`
 - Manual inputs: `tag`, `create_tag`, `dry_run`
+- Pull requests that touch the release workflow, release scripts, `Cargo.toml`, or `rust-toolchain.toml` run a forced dry-run of the same matrix (artifacts only; no tag; no GitHub Release)
 - Cross builds, packaging, and GitHub Release asset upload use [`taiki-e/upload-rust-binary-action`](https://github.com/taiki-e/upload-rust-binary-action) with [`taiki-e/setup-cross-toolchain-action`](https://github.com/taiki-e/setup-cross-toolchain-action) on Linux runners
 - The repository keeps only project-specific gates (tag shape, `Cargo.toml` match, tag/commit alignment) under `scripts/release/`
 - When publishing, a GitHub Release is created first; matrix jobs then upload zip assets named `cnb-<version>-<target>.zip`

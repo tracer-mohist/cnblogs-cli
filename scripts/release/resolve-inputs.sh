@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Resolve release tag and dry-run flag from GitHub Actions event context.
 # Env:
-#   EVENT_NAME=push|workflow_dispatch|...
+#   EVENT_NAME=push|workflow_dispatch|pull_request|...
 #   INPUT_TAG= (workflow_dispatch)
 #   INPUT_DRY_RUN=true|false (workflow_dispatch)
 #   GITHUB_REF_NAME= (tag push)
+# For pull_request, dry-run is forced and the tag is taken from Cargo.toml
+# when INPUT_TAG is empty (requires repo checkout first).
 # Writes tag, version, and dry_run to GITHUB_OUTPUT when set; always prints them.
 set -euo pipefail
 
@@ -17,13 +19,32 @@ if [[ -z "${EVENT_NAME}" ]]; then
   usage_error "EVENT_NAME is not set"
 fi
 
-if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-  RAW_TAG="${INPUT_TAG:-}"
-  DRY_RUN="${INPUT_DRY_RUN:-false}"
-else
-  RAW_TAG="${GITHUB_REF_NAME:-}"
-  DRY_RUN="false"
-fi
+DRY_RUN="false"
+RAW_TAG=""
+
+case "${EVENT_NAME}" in
+  workflow_dispatch)
+    RAW_TAG="${INPUT_TAG:-}"
+    DRY_RUN="${INPUT_DRY_RUN:-false}"
+    ;;
+  pull_request)
+    # PRs never publish; prove packaging on the matrix only.
+    DRY_RUN="true"
+    RAW_TAG="${INPUT_TAG:-}"
+    if [[ -z "${RAW_TAG}" ]]; then
+      cd_repo_root
+      VERSION_FROM_CARGO="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
+      if [[ -z "${VERSION_FROM_CARGO}" ]]; then
+        fail "Failed to read version from Cargo.toml for pull_request dry-run"
+      fi
+      RAW_TAG="v${VERSION_FROM_CARGO}"
+    fi
+    ;;
+  *)
+    RAW_TAG="${GITHUB_REF_NAME:-}"
+    DRY_RUN="false"
+    ;;
+esac
 
 if [[ -z "${RAW_TAG}" ]]; then
   usage_error "No tag input available for event ${EVENT_NAME}"
@@ -56,7 +77,6 @@ if [[ -z "${TAG}" || -z "${VERSION}" ]]; then
   fail "Failed to normalize tag from '${RAW_TAG}'"
 fi
 
-# Normalize boolean dry_run to true|false.
 case "${DRY_RUN}" in
   true|True|TRUE|1) DRY_RUN="true" ;;
   *) DRY_RUN="false" ;;

@@ -7,6 +7,14 @@ on:
   push:
     tags:
       - "v*"
+  # Path-filtered PR runs are dry-run only (never create a tag or Release).
+  # Publish still happens only on v* tags or manual dispatch without dry_run.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/release/**"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
   workflow_dispatch:
     inputs:
       tag:
@@ -28,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'dry' || 'publish' }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)) && 'dry' || 'publish' }}
   cancel-in-progress: false
 
 jobs:
