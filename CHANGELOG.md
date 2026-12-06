@@ -17,13 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   duplicate crates.
 - Dependabot (monthly) for Cargo and GitHub Actions; zizmor in workflow checks.
 - `LICENSES/AGENTS.md` describing how third-party license texts are stored.
+- Dependabot `rust-toolchain` ecosystem and `check:rust-version` so
+  `Cargo.toml` `rust-version` stays aligned with `rust-toolchain.toml`.
 
 ### Changed
 
 - Upstream cnblogs/cli MIT text moved to `LICENSES/cnblogs/cli/LICENSE`
   (byte-identical rename into the `<owner>/<repo>/LICENSE` layout).
-
-
 - Tool and task entry unified on [mise](https://mise.jdx.dev); local and CI
   checks share `mise run check` (PR #1).
 - Release builds use community Actions
@@ -39,9 +39,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parse `mise.toml`. Mise tasks stay single-call by convention.
 - Replaced `lazy_static` with std `LazyLock` for the fixed regex helpers.
 - Refreshed `Cargo.lock` (~180 crates), including clap 4.5→4.6, tokio, reqwest,
-  rand 0.10, and html2md 0.2.15→0.2.17 (html5ever 0.27→0.39). Visible effect:
-  fenced code blocks from html2md now include a language tag (such as a
-  `rust` fence opener) where the previous version emitted bare fences.
+  and rand 0.10 (earlier lock refresh round).
+- Replaced GPL `html2md` with Apache-2.0 `htmd` for HTML→Markdown (`post show`
+  and related). Markdown formatting details can differ (list markers, fences).
+- Replaced unmaintained `chrono` with `jiff`. Cnblogs timezone-less datetimes
+  are interpreted as `Asia/Shanghai` (UTC+8); relative “N分钟前” display kept.
+- Removed `home` in favor of `std::env::home_dir`.
+- Raised direct `anstream` to 1.0 (no duplicate with clap). Trimmed tokio /
+  reqwest / regex features; rewritten `Cargo.toml` metadata and release
+  profile (`lto = "fat"`, `strip = "symbols"`). `deny.toml` no longer needs a
+  GPL exception or chrono advisory ignore.
 
 ### Fixed
 

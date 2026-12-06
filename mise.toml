@@ -44,6 +44,10 @@ run = "bash scripts/check/workflows.sh"
 description = "Fail if cargo-deny finds license, advisory, or ban issues."
 run = "cargo deny check"
 
+[tasks."check:rust-version"]
+description = "Fail if Cargo.toml rust-version major.minor differs from rust-toolchain.toml."
+run = "bash scripts/check/rust-version.sh"
+
 [tasks."release:verify"]
 description = "Fail if the version tag does not match Cargo.toml and CHANGELOG."
 run = "bash scripts/release/verify-tag.sh"

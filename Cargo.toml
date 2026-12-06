@@ -2,36 +2,44 @@
 name = "cnblogs_lib"
 # Bump this version first, then create a matching vMAJOR.MINOR.PATCH tag to release.
 version = "0.3.0"
+description = "Headless, agent-first command line tool for Cnblogs (博客园)"
 edition = "2024"
-description = "Cnblogs' command line tool"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/tracer-mohist/cnblogs-cli"
-keywords = ["cli", "cnblogs", "blog"]
+readme = "README.md"
+keywords = ["agent", "blog", "cli", "cnblogs"]
 categories = ["command-line-utilities"]
-default-run = "cnb"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+publish = false
+include = [
+  "/src/**",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/README.md",
+  "/CHANGELOG.md",
+  "/LICENSE",
+  "/LICENSES/**",
+]
 
 [[bin]]
 name = "cnb"
 path = "src/bin/cnb.rs"
 
 [dependencies]
-anstream = "0.6.21"
-anstyle = "1.0.13"
-anyhow = "1.0.100"
-chrono = { version = "0.4.42", features = ["serde"] }
-clap = { version = "4.5.54", features = ["derive", "wrap_help"] }
-const_format = "0.2.35"
-home = "0.5.12"
-html2md = "0.2.15"
-owo-colors = "4.2.3"
-regex = "1.12.2"
-reqwest = { version = "0.13.1", features = ["json", "query", "form"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
-termimad = "0.34.1"
-tokio = { version = "1.49.0", features = ["full"] }
+anstream = "1.0"
+anstyle = "1.0"
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
+const_format = "0.2"
+htmd = "0.7"
+jiff = { version = "1.1", features = ["serde"] }
+owo-colors = "4.4"
+regex = { version = "1.13", default-features = false, features = ["perf", "std", "unicode-perl"] }
+reqwest = { version = "0.13", default-features = false, features = ["form", "http2", "json", "query", "rustls", "system-proxy"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+termimad = "0.34"
+tokio = { version = "1.54", default-features = false, features = ["macros", "rt-multi-thread"] }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -100,7 +108,14 @@ tests_outside_test_module = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 
+[lints.cargo]
+unused_dependencies = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
-lto = true
-strip = true
+lto = "fat"
 codegen-units = 1
+strip = "symbols"
+# panic stays unwind: exit code 101 is part of the agent contract

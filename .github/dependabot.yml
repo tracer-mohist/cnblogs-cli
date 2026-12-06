@@ -1,4 +1,4 @@
-# Monthly dependency updates for Cargo and GitHub Actions.
+# Monthly dependency updates for Cargo, GitHub Actions, and the Rust toolchain.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -10,6 +10,14 @@ updates:
       default-days: 7
 
   - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: rust-toolchain
     directory: /
     schedule:
       interval: monthly

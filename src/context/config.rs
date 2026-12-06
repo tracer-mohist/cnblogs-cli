@@ -66,7 +66,7 @@ pub struct CacheDir {
 impl CacheDir {
     pub fn new() -> Result<Self> {
         let home_dir =
-            home::home_dir().ok_or_else(|| anyhow!("无法获取用户家目录，退出。".red()))?;
+            std::env::home_dir().ok_or_else(|| anyhow!("无法获取用户家目录，退出。".red()))?;
         let cache_dir = PathBuf::from(CACHE_DIR);
         let cache_file = PathBuf::from(CACHE);
 

@@ -1,6 +1,9 @@
-use chrono::NaiveDateTime;
+use anyhow::Result;
+use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
+
+use crate::tools::html_md::html_to_markdown;
 
 #[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -13,7 +16,7 @@ pub struct PostInfo {
     pub author: String,
     pub blog_app: String,
     pub avatar: String,
-    pub post_date: NaiveDateTime,
+    pub post_date: DateTime,
     pub view_count: u32,
     pub comment_count: u32,
     pub digg_count: u32,
@@ -69,14 +72,14 @@ pub struct PostContent {
 }
 
 impl PostContent {
-    pub fn into_format(self) -> String {
-        let body = html2md::parse_html(&self.content);
+    pub fn into_format(self) -> Result<String> {
+        let body = html_to_markdown(&self.content)?;
 
-        format!(
+        Ok(format!(
             "{header}{body}{footer}",
             header = self.info.as_markdown_header(),
             footer = self.info.as_markdown_foot()
-        )
+        ))
     }
 }
 
@@ -117,5 +120,6 @@ mod tests {
     fn test_parse() {
         let a: Vec<PostInfo> = serde_json::from_str(A).unwrap();
         assert_eq!(a[0].id, 19_276_632);
+        assert_eq!(a[0].post_date.to_string(), "2025-11-27T11:32:00");
     }
 }

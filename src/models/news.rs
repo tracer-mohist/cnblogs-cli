@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
@@ -16,7 +16,7 @@ pub struct NewsInfo {
     pub comment_count: u64,
     pub digg_count: u64,
     #[serde(with = "crate::tools::rfc3339_or_naive")]
-    pub date_added: DateTime<Utc>,
+    pub date_added: Timestamp,
 }
 
 impl NewsInfo {

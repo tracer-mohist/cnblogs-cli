@@ -1,3 +1,4 @@
+pub mod html_md;
 pub mod http;
 pub mod rfc3339_or_naive;
 pub mod strings;
