@@ -123,13 +123,15 @@ pub struct IngContent {
 impl IngContent {
     pub fn to_json(self) -> impl Serialize {
         let mut content = String::new();
-        self.tag.iter().for_each(|x| {
-            if x.contains("[") && x.contains("]") {
+        for x in &self.tag {
+            if x.contains('[') && x.contains(']') {
                 content.push_str(x);
             } else {
-                content.push_str(&format!("[{}]", x));
+                content.push('[');
+                content.push_str(x);
+                content.push(']');
             }
-        });
+        }
 
         if let Some(cc) = self.content {
             content.push_str(&cc);

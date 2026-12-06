@@ -72,7 +72,7 @@ impl Context {
     }
 
     /// 保存之缓存文件
-    pub fn save_cache(&self, cache: Cache) -> Result<()> {
+    pub fn save_cache(&self, cache: &Cache) -> Result<()> {
         self.path.write(&cache.to_bytes()?)
     }
 }

@@ -53,6 +53,6 @@ mod tests {
             }"#;
 
         let aa: NewsInfo = serde_json::from_str(a).unwrap();
-        assert_eq!(aa.id, 813264);
+        assert_eq!(aa.id, 813_264);
     }
 }

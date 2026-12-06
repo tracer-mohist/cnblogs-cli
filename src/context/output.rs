@@ -2,7 +2,6 @@
 //! 输出统一管理
 //!
 
-use std::fmt;
 use std::fmt::Display;
 use std::io::IsTerminal;
 use std::io::Write;
@@ -39,16 +38,16 @@ impl Terminal {
     }
 
     pub fn write(&mut self, msg: impl Display) -> Result<()> {
-        Ok(write!(self.stdout, "{}", msg)?)
+        Ok(write!(self.stdout, "{msg}")?)
     }
 
-    pub fn json(&mut self, msg: impl fmt::Display + Serialize) -> Result<()> {
+    pub fn json(&mut self, msg: impl Display + Serialize) -> Result<()> {
         Ok(writeln!(self.stdout, "{}", serde_json::to_string(&msg)?)?)
     }
 
     /// 打印信息（普通输出）
-    pub fn writeln(&mut self, message: impl fmt::Display) -> Result<()> {
-        Ok(writeln!(self.stdout, "{}", message)?)
+    pub fn writeln(&mut self, message: impl Display) -> Result<()> {
+        Ok(writeln!(self.stdout, "{message}")?)
     }
 
     /// 清除当前行

@@ -8,7 +8,7 @@ use crate::{
     context::Context,
 };
 
-pub async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> anyhow::Result<()> {
+pub async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         // PostAction::Create => handle(ctx).await,
         PostAction::List(arg) => handle_list(arg, ctx).await,
@@ -54,22 +54,22 @@ async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
-    let resp = api::post::raw_show_post(&ctx.client, arg.id)
+    let body = api::post::raw_show_post(&ctx.client, arg.id)
         .await?
         .text()
         .await?;
 
     // TODO: 优化
     // 处理快平台
-    let resp: String = serde_json::from_str(&resp)?;
-    let md = html2md::parse_html(&resp);
+    let html: String = serde_json::from_str(&body)?;
+    let md = html2md::parse_html(&html);
     let mds = MadSkin::default_light();
     mds.write_text_on(&mut ctx.terminal.stdout, &md)?;
     Ok(())
 }
 
 /// API 调用401,目前无法使用。
-#[allow(unused)]
+#[expect(unused, reason = "API returns 401; handler kept for future use")]
 async fn handle_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     let resp = api::post::raw_list_comments(&ctx.client, &ctx.cache.blog_app, arg.id, arg).await?;
     ctx.terminal.writeln(resp.status())?;

@@ -4,8 +4,9 @@ lockfile = true
 
 [tools]
 shellcheck = "0.11.0"
-python = "3.13.9"
 actionlint = "1.7.12"
+zizmor = "1.33.1"
+cargo-deny = "0.22.3"
 
 [tasks.check]
 description = "Run all project checks."
@@ -15,32 +16,36 @@ depends = ["check:*"]
 description = "Fail if rustfmt is needed."
 run = "cargo fmt --all --check"
 
+[tasks.fmt]
+description = "Apply rustfmt to the workspace."
+run = "cargo fmt --all"
+
 [tasks."check:clippy"]
-description = "Fail on clippy errors."
-run = "cargo clippy --all-targets -- -D warnings"
+description = "Fail on clippy warnings."
+run = "cargo clippy --all-targets --locked -- -D warnings"
 
 [tasks."check:test"]
 description = "Fail if tests fail."
-run = "cargo test"
+run = "cargo test --locked"
 
 [tasks."check:build"]
 description = "Fail if the development binary does not build."
-run = "cargo build"
-
-[tasks."check:task-run-once"]
-description = "Fail if any task run is multi-step or uses shell chaining."
-run = "bash scripts/check/task-run-once.sh"
+run = "cargo build --locked"
 
 [tasks."check:scripts"]
 description = "Fail if shell scripts do not pass shellcheck."
 run = "bash scripts/check/scripts.sh"
 
 [tasks."check:workflows"]
-description = "Fail if GitHub Actions workflows do not pass actionlint."
-run = "actionlint"
+description = "Fail if workflows do not pass actionlint and zizmor."
+run = "bash scripts/check/workflows.sh"
+
+[tasks."check:deny"]
+description = "Fail if cargo-deny finds license, advisory, or ban issues."
+run = "cargo deny check"
 
 [tasks."release:verify"]
-description = "Fail if the version tag does not match Cargo.toml."
+description = "Fail if the version tag does not match Cargo.toml and CHANGELOG."
 run = "bash scripts/release/verify-tag.sh"
 
 [tasks."release:assert-tag-commit"]

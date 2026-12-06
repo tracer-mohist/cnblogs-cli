@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fail if the remote tag does not exist.
-# Usage: require-remote-tag.sh <tag>
+# Usage: require-remote-tag.sh [tag]
+# Tag may be passed as $1 or via env TAG.
 # Requires: gh, and GH_TOKEN or gh auth when talking to GitHub.
 set -euo pipefail
 
@@ -10,11 +11,14 @@ source "${SCRIPT_DIR}/../lib/common.sh"
 
 require_cmd gh
 
-if [[ $# -ne 1 ]]; then
-  usage_error "Usage: $0 <tag>"
+if [[ $# -eq 1 ]]; then
+  TAG="$1"
+elif [[ $# -eq 0 && -n "${TAG:-}" ]]; then
+  :
+else
+  usage_error "Usage: $0 <tag>  (or set TAG in the environment)"
 fi
 
-TAG="$1"
 REPO="${GITHUB_REPOSITORY:-}"
 if [[ -z "${REPO}" ]]; then
   usage_error "GITHUB_REPOSITORY is not set"

@@ -24,19 +24,19 @@ impl PostInfo {
         let view_count = if self.view_count != 0 {
             format!("[阅读数：{}]", self.view_count)
         } else {
-            "".to_string()
+            String::new()
         };
 
         let comment_count = if self.comment_count != 0 {
             format!("[评论数：{}]", self.comment_count)
         } else {
-            "".to_string()
+            String::new()
         };
 
         let digg_count = if self.digg_count != 0 {
             format!("[点赞数：{}]", self.digg_count)
         } else {
-            "".to_string()
+            String::new()
         };
         format!(
             "[#{id}] {title}{space:>4}[{author}]{view_count}{comment_count}{digg_count}",
@@ -116,6 +116,6 @@ mod tests {
     #[test]
     fn test_parse() {
         let a: Vec<PostInfo> = serde_json::from_str(A).unwrap();
-        assert_eq!(a[0].id, 19276632)
+        assert_eq!(a[0].id, 19_276_632);
     }
 }

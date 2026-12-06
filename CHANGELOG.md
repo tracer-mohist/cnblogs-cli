@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repository community health files: Code of Conduct, Contributing, Changelog,
   and dual MIT license layout (project `LICENSE` plus unchanged upstream text
   under `LICENSES/`).
+- Strict rustc/Clippy lint tables in `Cargo.toml`, test relaxations in
+  `clippy.toml`, and `cargo deny` (`check:deny`) for licenses, advisories, and
+  duplicate crates.
+- Dependabot (monthly) for Cargo and GitHub Actions; zizmor in workflow checks.
 
 ### Changed
 
@@ -22,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of in-repo cross-compile and packaging scripts; dry-run jobs stay
   read-only (PR #2).
 - Formatting follows rustfmt defaults; unused `rust-fmt.toml` removed.
+- GitHub Release notes come from the matching CHANGELOG section via
+  `taiki-e/create-gh-release-action`; version verify also requires that section.
+- Third-party Actions pinned to full commit SHAs; checkout without credentials;
+  workflow expressions passed through environment variables.
+- Removed the Node-based commitlint CI job and the Python runtime used only to
+  parse `mise.toml`. Mise tasks stay single-call by convention.
+
+### Fixed
+
+- Clippy/`-D warnings` gate cleared for the current tree; lint exceptions use
+  `#[expect(..., reason = "...")]` only.
 
 ## [0.3.0] - 2026-02-05
 

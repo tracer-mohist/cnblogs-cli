@@ -28,8 +28,8 @@ pub struct IngInfo {
 
 impl IngInfo {
     pub fn format(self) -> String {
-        let content = self.content.extract_name().unwrap();
-        let icon_tag = self.icons.extract_tag().unwrap();
+        let content = self.content.clone().extract_name().unwrap_or(self.content);
+        let icon_tag = self.icons.clone().extract_tag().unwrap_or_default();
         format!(
             "{name}：{content}{icon_tag}{emoji:>4}{time}[#{id}]{lucky}{public}{sender}{comments}",
             name = self.user_display_name.blue(),
@@ -76,7 +76,7 @@ pub struct IngComment {
 
 impl IngComment {
     pub fn format(self) -> String {
-        let content = self.content.extract_name().unwrap();
+        let content = self.content.clone().extract_name().unwrap_or(self.content);
         // let icon_tag = self.icons.extract_tag().unwrap();
         format!(
             "{name}：{content}{emoji:>4}{time}[#{id}]",

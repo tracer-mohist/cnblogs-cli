@@ -20,7 +20,7 @@ pub async fn endpoint(cmd: IngAction, ctx: &mut Context) -> Result<()> {
         IngAction::Delete(action) => handle_delete_action(action, ctx).await?,
         IngAction::Replay(action) => handle_replay_action(action, ctx).await?,
         IngAction::Show(action) => handle_show_action(action, ctx).await?,
-    };
+    }
     Ok(())
 }
 
@@ -35,8 +35,9 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
         }
         // 不显示评论，pretty输出。
         (true, false) => {
-            resp.into_iter()
-                .for_each(|x| ctx.terminal.writeln(x.format()).unwrap());
+            for x in resp {
+                ctx.terminal.writeln(x.format())?;
+            }
         }
         // 显示评论，json格式输出。
         (false, true) => {

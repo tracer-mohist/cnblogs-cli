@@ -28,7 +28,7 @@ impl UserInfo {
         info.push(if self.is_vip {
             format!("{}[VIP]", self.display_name).red().to_string()
         } else {
-            self.display_name.to_string().blue().to_string()
+            self.display_name.clone().blue().to_string()
         });
 
         info.push(format!("ID：{}", self.account_id));
@@ -63,8 +63,7 @@ impl FollowInfo {
                 .blog_app
                 .as_ref()
                 .map_or("无博客".red().to_string(), |app| format!(
-                    "https://www.cnblogs.com/{}",
-                    app
+                    "https://www.cnblogs.com/{app}"
                 )
                 .blue()
                 .to_string())
