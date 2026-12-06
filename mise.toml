@@ -1,0 +1,55 @@
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+lockfile = true
+
+[tools]
+shellcheck = "0.11.0"
+python = "3.13.9"
+
+[tasks.check]
+description = "Run all project checks."
+depends = ["check:*"]
+
+[tasks."check:fmt"]
+description = "Fail if rustfmt is needed."
+run = "cargo fmt --all --check"
+
+[tasks."check:clippy"]
+description = "Fail on clippy errors."
+run = "cargo clippy --all-targets -- -D warnings"
+
+[tasks."check:test"]
+description = "Fail if tests fail."
+run = "cargo test"
+
+[tasks."check:build"]
+description = "Fail if the development binary does not build."
+run = "cargo build"
+
+[tasks."check:task-run-once"]
+description = "Fail if any task run is multi-step or uses shell chaining."
+run = "bash scripts/check/task-run-once.sh"
+
+[tasks."check:scripts"]
+description = "Fail if shell scripts do not pass shellcheck."
+run = "bash scripts/check/scripts.sh"
+
+[tasks."release:verify"]
+description = "Fail if the version tag does not match Cargo.toml."
+run = "bash scripts/release/verify-tag.sh"
+
+[tasks."release:prepare"]
+description = "Install the requested Rust target and host packages for that target."
+run = "bash scripts/release/prepare-target.sh"
+
+[tasks."release:build"]
+description = "Build the release binary for one target triple."
+run = "bash scripts/release/build.sh"
+
+[tasks."release:package"]
+description = "Create the named zip archive for one built binary."
+run = "bash scripts/release/package.sh"
+
+[tasks."release:dry-run"]
+description = "Build and package for the host platform without creating a tag or publishing."
+run = "bash scripts/release/dry-run.sh"

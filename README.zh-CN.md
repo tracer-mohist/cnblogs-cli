@@ -1,7 +1,7 @@
 # Cnblogs 命令行工具
 
-[![Build / Release](https://github.com/cnblogs/cli/actions/workflows/build-release.yml/badge.svg)](https://github.com/cnblogs/cli/actions/workflows/build-release.yml)
-[![Build / Development](https://github.com/cnblogs/cli/actions/workflows/build-dev.yml/badge.svg)](https://github.com/cnblogs/cli/actions/workflows/build-dev.yml)
+[![ci](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml)
+[![release](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml)
 
 直接从命令行访问和管理您的博客园内容。
 
@@ -129,6 +129,10 @@ cnb  ing replay 'Awesome!' --id 114514
 
 更多使用信息请通过`cnb --help`或者`cnb help`查询
 
+## 开发
+
+环境、任务与发版演练见 [docs/development.md](docs/development.md)。
+
 ## 项目结构
 
 ```text
@@ -138,9 +142,13 @@ cli/
 ├── LICENSE
 ├── README.md
 ├── README.zh-CN.md
+├── docs/
+│   └── development.md            # mise 环境、任务与发版演练
+├── mise.toml
+├── mise.lock
 ├── rust-fmt.toml
 ├── rust-toolchain.toml
-├── shell.nix
+├── scripts/                      # 检查与发版脚本
 └── src
     ├── api                       # 博客园API交互模块
     │   ├── fav.rs                # 书签API

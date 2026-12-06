@@ -1,0 +1,59 @@
+name: Bug
+description: Report incorrect behavior relative to an expected state
+title: "[bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An Issue records an engineering proposition: observed incorrect
+        behavior, the expected state, and verifiable acceptance criteria.
+        Implementation belongs in Pull Requests and commits.
+  - type: textarea
+    id: observation
+    attributes:
+      label: Observation
+      description: What went wrong? Prefer facts (commands, output) over guesses.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected state
+      description: What should happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know the bug is resolved?
+      placeholder: |
+        - [ ] Repro steps no longer fail
+        - [ ] …
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps and commands.
+      placeholder: |
+        1. …
+        2. …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Rust version, install method, and `cnb --version` or commit SHA when known.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Logs or CLI output (fenced code blocks welcome). Optional.
+    validations:
+      required: false

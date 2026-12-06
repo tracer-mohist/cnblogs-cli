@@ -5,3 +5,6 @@
 **/.DS_Store
 
 target
+
+# Local release dry-run archives
+cnb-*.zip
