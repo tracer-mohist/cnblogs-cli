@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `image upload` via MetaWeblog `newMediaObject` (MIME from extension,
+  10 MiB client cap, 120s per-request timeout, `--dry-run` without base64).
 - `category list` / `category create` via MetaWeblog (`getCategories` /
   `wp.newCategory`). List omits system markers such as `[Markdown]`; create
   supports `--dry-run`.

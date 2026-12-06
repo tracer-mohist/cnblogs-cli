@@ -39,6 +39,7 @@ src/
 │   ├── api.rs
 │   └── model.rs
 ├── category/                   # MetaWeblog getCategories / wp.newCategory
+├── image/                      # MetaWeblog newMediaObject
 ├── ing/
 ├── post/
 ├── news/
@@ -61,9 +62,9 @@ Two independent secrets (do not interchange):
 - Missing credentials for a required operation → `Error::Auth` (exit `3`) and
   name the env var / login flag to set.
 
-Do **not** add empty domain directories (`tag/`, `image/`, `comment/`, …)
-until those commands exist. Comments stay as subcommands under `ing` / `post`
-until a real top-level `comment` command appears.
+Do **not** add empty domain directories (`tag/`, `comment/`, …) until those
+commands exist. Comments stay as subcommands under `ing` / `post` until a
+real top-level `comment` command appears.
 
 `strings` helpers used only by闪存 live under `ing/`, not `shared/`.
 
@@ -121,6 +122,10 @@ lives in `auth/`, users still run `cnblogs user …`.
 - `category list` / `create` use MetaWeblog (`getCategories` / `wp.newCategory`).
   List **omits system markers** such as `[Markdown]` and `[发布至博客园首页]`
   (post flags, not user categories). Create accepts `--dry-run`.
+- `image upload` uses `metaWeblog.newMediaObject` with per-request timeout
+  **120s**, client-side max **10 MiB** (community-reported Cnblogs cap), and
+  MIME from extension only (`png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`). Dry-run
+  does not embed base64; `bits` is `"<N bytes>"`.
 
 ## Errors and exit codes
 
