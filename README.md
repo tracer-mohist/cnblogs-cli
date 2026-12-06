@@ -2,8 +2,8 @@
 
 # Cnblogs' command line tool
  
-[![Build / Release](https://github.com/cnblogs/cli/actions/workflows/build-release.yml/badge.svg)](https://github.com/cnblogs/cli/actions/workflows/build-release.yml)
-[![Build / Development](https://github.com/cnblogs/cli/actions/workflows/build-dev.yml/badge.svg)](https://github.com/cnblogs/cli/actions/workflows/build-dev.yml)
+[![ci](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/ci.yml)
+[![release](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml/badge.svg)](https://github.com/tracer-mohist/cnblogs-cli/actions/workflows/release.yml)
 
 Access and manage your cnblogs content directly form the command line.
 
@@ -128,6 +128,10 @@ cnb  ing replay 'Awesome!' --id 114514
 
 For more information, try `cnb --help` or `cnb help`.
 
+## Development
+
+See [docs/development.md](docs/development.md) for mise setup, tasks, checks, and release dry-run.
+
 ## Project Structure
 
 ```text
@@ -137,9 +141,13 @@ cli/
 ├── LICENSE
 ├── README.md
 ├── README.zh-CN.md
+├── docs/
+│   └── development.md            # mise env, tasks, release dry-run
+├── mise.toml
+├── mise.lock
 ├── rust-fmt.toml
 ├── rust-toolchain.toml
-├── shell.nix
+├── scripts/                      # check and release scripts
 └── src
     ├── api                       # CNBlogs API interaction module
     │   ├── fav.rs                # Favorites/bookmarks API endpoints
