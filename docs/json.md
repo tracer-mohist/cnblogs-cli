@@ -132,7 +132,10 @@ credentials for commands that need them → Auth (exit `3`) naming
 | `post create <file.md> …` | `{"id":…,"published":bool}` |
 | `post update <id> <file.md> …` | `{"id":…,"published":bool}` |
 | `post delete <id> --yes` | `{"id":…,"deleted":true}` |
-| `post replay …` | `{"id":<post_id>}` |
+| `post comment list <id> …` | Array of comments (API has no `total_count`) |
+| `post comment create <id> <body> …` | `{"id":…}` when API returns an id; else `{"created":true}` |
+| `post comment create --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` |
+| `post replay …` | Deprecated alias of `comment create` (same JSON); removed next minor |
 | write `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 
 Create/update use MetaWeblog. **Create** defaults to draft (`published: false`)
@@ -141,6 +144,10 @@ existing publish status when unspecified (resolved via `getPost`); dry-run
 shows `body.publish` as `"unchanged"` in that case. Delete without `--yes` →
 Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
 `draft` only (see architecture docs).
+
+`post comment *` uses OpenAPI. List returns a **JSON array** (not a `Page`
+object) because the comments endpoint has no `total_count`. Create may return
+an empty body; then success is `{"created":true}`.
 
 ```json
 {
@@ -154,6 +161,24 @@ Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
   "id": 19276632,
   "markdown": "# Title\n\nBody…"
 }
+```
+
+```json
+[
+  {
+    "id": 9,
+    "body": "nice post",
+    "author": "Ada",
+    "author_url": "https://www.cnblogs.com/ada",
+    "face_url": "https://pic.cnblogs.com/face.png",
+    "floor": 1,
+    "date_added": "2026-01-02T03:04:05+08:00"
+  }
+]
+```
+
+```json
+{ "created": true }
 ```
 
 ## `category`

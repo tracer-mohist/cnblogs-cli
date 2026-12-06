@@ -47,6 +47,12 @@ impl Terminal {
         Ok(())
     }
 
+    /// Print a line to stderr (warnings / deprecation notices).
+    pub(crate) fn writeln_err(&mut self, message: impl Display) -> Result<()> {
+        writeln!(self.stderr, "{message}")?;
+        Ok(())
+    }
+
     /// 清除当前行
     pub(crate) fn clear_line(&mut self) -> Result<()> {
         write!(self.stdout, "\r\x1b[K")?;

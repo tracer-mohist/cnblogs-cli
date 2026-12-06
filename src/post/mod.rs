@@ -9,14 +9,15 @@ use owo_colors::OwoColorize;
 use crate::shared::config::{require_blog_app, require_metaweblog_token};
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
-use crate::shared::json_out::{DeletedBody, IdBody};
+use crate::shared::json_out::DeletedBody;
 use crate::shared::metaweblog::MetaWeblogClient;
 use crate::shared::write_guard::{emit_dry_run, require_yes};
 
 use self::command::{
-    CreateArgs, DeleteArgs, ListArgs, PostAction, PostCommand, ReplayArgs, ShowArgs, UpdateArgs,
+    CommentAction, CommentCommand, CommentCreateArgs, CommentListArgs, CreateArgs, DeleteArgs,
+    ListArgs, PostAction, PostCommand, ReplayArgs, ShowArgs, UpdateArgs,
 };
-use self::model::PostShowJson;
+use self::model::{CommentCreatedFlag, CommentCreatedId, PostShowJson};
 use self::write::{
     PublishDecision, WritePostJson, delete_post_params, dry_run_body_for_delete,
     dry_run_body_for_write, edit_post_params, get_post_params, load_markdown_file, new_post_params,
@@ -30,6 +31,7 @@ pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> 
         PostAction::Update(arg) => handle_update(arg, ctx).await,
         PostAction::Delete(arg) => handle_delete(arg, ctx).await,
         PostAction::List(arg) => handle_list(arg, ctx).await,
+        PostAction::Comment(comment) => handle_comment(comment, ctx).await,
         PostAction::Replay(arg) => handle_replay(arg, ctx).await,
         PostAction::Show(arg) => handle_show(arg, ctx).await,
     }
@@ -181,18 +183,83 @@ async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
     Ok(())
 }
 
-async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
-    let name = if let Some(n) = &arg.name {
-        n
-    } else {
-        &ctx.cache.blog_app
+async fn handle_comment(cmd: CommentCommand, ctx: &mut Context) -> Result<()> {
+    match cmd.action {
+        CommentAction::List(arg) => handle_comment_list(arg, ctx).await,
+        CommentAction::Create(arg) => handle_comment_create(arg, ctx).await,
+    }
+}
+
+async fn handle_comment_list(arg: CommentListArgs, ctx: &mut Context) -> Result<()> {
+    let blog_app = match &arg.name {
+        Some(n) => n.clone(),
+        None => require_blog_app(&ctx.cache)?,
     };
-    let status = api::create_comment(&ctx.client, name, arg.id, &arg).await?;
+    let comments = api::list_comments(&ctx.client, &blog_app, arg.id, &arg).await?;
     if ctx.json {
-        ctx.terminal.write_json(&IdBody { id: arg.id })
-    } else {
-        ctx.terminal
-            .writeln(format!("[Ok] {}", status.bright_green()))
+        // OpenAPI returns a bare array (no total_count) → JSON array, not Page.
+        return ctx.terminal.write_json(&comments);
+    }
+    if comments.is_empty() {
+        ctx.terminal.writeln("(no comments)")?;
+        return Ok(());
+    }
+    for c in comments {
+        ctx.terminal.writeln(c.into_format())?;
+    }
+    Ok(())
+}
+
+async fn handle_comment_create(arg: CommentCreateArgs, ctx: &mut Context) -> Result<()> {
+    let blog_app = match &arg.name {
+        Some(n) => n.clone(),
+        None => require_blog_app(&ctx.cache)?,
+    };
+    let target = api::comments_url(&blog_app, arg.id);
+    let body_json = serde_json::json!({ "body": arg.body });
+
+    if arg.dry_run {
+        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body_json, &[]);
+    }
+
+    let created_id = api::create_comment(&ctx.client, &blog_app, arg.id, &arg.body).await?;
+    write_comment_created(ctx, created_id)
+}
+
+async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
+    ctx.terminal.writeln_err(
+        "warning: `post replay` is deprecated; use `post comment create <post-id> <body>` instead. It will be removed in the next minor release.",
+    )?;
+    handle_comment_create(
+        CommentCreateArgs {
+            id: arg.id,
+            body: arg.content,
+            name: arg.name,
+            dry_run: false,
+        },
+        ctx,
+    )
+    .await
+}
+
+fn write_comment_created(ctx: &mut Context, created_id: Option<u64>) -> Result<()> {
+    match created_id {
+        Some(id) => {
+            if ctx.json {
+                ctx.terminal.write_json(&CommentCreatedId { id })
+            } else {
+                ctx.terminal
+                    .writeln(format!("comment {}", id.to_string().bright_green()))
+            }
+        }
+        None => {
+            if ctx.json {
+                ctx.terminal
+                    .write_json(&CommentCreatedFlag { created: true })
+            } else {
+                ctx.terminal.writeln("comment created")
+            }
+        }
     }
 }
 
@@ -211,19 +278,6 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
         ctx.terminal.writeln("")?;
     }
     Ok(())
-}
-
-/// API 调用401,目前无法使用。
-#[expect(unused, reason = "API returns 401; handler kept for future use")]
-async fn handle_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
-    let value = api::list_comments(&ctx.client, &ctx.cache.blog_app, arg.id, arg).await?;
-    if ctx.json {
-        ctx.terminal.write_json(&value)
-    } else {
-        ctx.terminal.writeln(
-            serde_json::to_string_pretty(&value).map_err(|err| Error::Decode(err.to_string()))?,
-        )
-    }
 }
 
 #[cfg(test)]
@@ -438,5 +492,106 @@ mod tests {
         };
         assert_eq!(require_blog_app(&cache).unwrap(), "ada");
         assert_eq!(require_metaweblog_token(&cache).unwrap(), "tok");
+    }
+
+    async fn spawn_json_server(body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0_u8; 8192];
+            let mut total = Vec::new();
+            loop {
+                if total.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+                let n = match stream.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                total.extend_from_slice(&buf[..n]);
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(response.as_bytes()).await);
+            drop(stream.shutdown().await);
+        });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn mock_openapi_list_comments() {
+        let body = r#"[{"Id":9,"Body":"hi","Author":"Ada","AuthorUrl":"u","FaceUrl":"f","Floor":1,"DateAdded":"2026-01-02T03:04:05"}]"#;
+        let base = spawn_json_server(body).await;
+        let client = test_client();
+        let query = CommentListArgs {
+            id: 1,
+            name: None,
+            page_index: 1,
+            page_size: 20,
+        };
+        let comments: Vec<model::PostComment> = client
+            .get(format!("{base}/blogs/ada/posts/1/comments"))
+            .query(&query)
+            .json_body()
+            .await
+            .unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].id, 9);
+        assert_eq!(comments[0].body, "hi");
+    }
+
+    #[tokio::test]
+    async fn mock_openapi_create_comment_with_id() {
+        let base = spawn_json_server(r#"{"Id":42}"#).await;
+        let client = test_client();
+        let text = client
+            .post(format!("{base}/blogs/ada/posts/1/comments"))
+            .json(&model::CreateCommentBody {
+                body: "hello".into(),
+            })
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(api::parse_created_comment_id(&text), Some(42));
+    }
+
+    #[tokio::test]
+    async fn mock_openapi_create_comment_empty_body() {
+        let base = spawn_json_server("").await;
+        let client = test_client();
+        let text = client
+            .post(format!("{base}/blogs/ada/posts/1/comments"))
+            .json(&model::CreateCommentBody {
+                body: "hello".into(),
+            })
+            .text()
+            .await
+            .unwrap();
+        assert!(api::parse_created_comment_id(&text).is_none());
+    }
+
+    #[test]
+    fn parse_created_comment_id_variants() {
+        assert_eq!(api::parse_created_comment_id(""), None);
+        assert_eq!(api::parse_created_comment_id("99"), Some(99));
+        assert_eq!(api::parse_created_comment_id(r#"{"id":7}"#), Some(7));
+        assert_eq!(api::parse_created_comment_id(r#"{"Id":8}"#), Some(8));
+        assert_eq!(api::parse_created_comment_id(r#"{"ok":true}"#), None);
+    }
+
+    #[test]
+    fn comment_create_dry_run_body() {
+        let report = DryRunReport::new(
+            "POST",
+            "https://api.cnblogs.com/api/blogs/ada/posts/1/comments",
+            serde_json::json!({ "body": "hello" }),
+            &[],
+        );
+        assert!(report.dry_run);
+        assert_eq!(report.method, "POST");
+        assert_eq!(report.body["body"], "hello");
     }
 }

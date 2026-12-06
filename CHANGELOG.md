@@ -12,8 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `user status` no longer clears OpenAPI / MetaWeblog secrets when refreshing
   the profile into `~/.cnblogs/token`.
 
+### Deprecated
+
+- `post replay` is a hidden alias of `post comment create` and prints a
+  stderr warning; it will be removed in the next minor release.
+
 ### Added
 
+- `post comment list` / `post comment create` via OpenAPI (array JSON for
+  list; create returns `{"id":…}` or `{"created":true}`; `--dry-run` on
+  create).
 - `image upload` via MetaWeblog `newMediaObject` (MIME from extension,
   10 MiB client cap, 120s per-request timeout, `--dry-run` without base64).
 - `category list` / `category create` via MetaWeblog (`getCategories` /
