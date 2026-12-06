@@ -85,11 +85,36 @@ fn exit_clap_error(err: clap::Error) -> ExitCode {
 
 /// Detect `-j` / `--json` from argv when clap parsing already failed.
 fn args_request_json() -> bool {
-    std::env::args().skip(1).any(|arg| {
-        arg == "--json"
-            || arg == "-j"
-            || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('j'))
-    })
+    args_request_json_from(std::env::args().skip(1))
+}
+
+/// Scan argv-like tokens for a JSON request flag.
+///
+/// Stops at `--`. Short clusters must be `-` plus only ASCII letters (so `-5`
+/// or markdown-like `- something` are not treated as `-j`).
+fn args_request_json_from<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for token in args {
+        let arg = token.as_ref();
+        if arg == "--" {
+            break;
+        }
+        if arg == "--json" || arg == "-j" {
+            return true;
+        }
+        if let Some(rest) = arg.strip_prefix('-')
+            && !rest.is_empty()
+            && !rest.starts_with('-')
+            && rest.chars().all(|c| c.is_ascii_alphabetic())
+            && rest.contains('j')
+        {
+            return true;
+        }
+    }
+    false
 }
 
 async fn try_main(cli: Cli) -> Result<()> {
@@ -105,5 +130,32 @@ async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
         Commands::Ing { action } => ing::endpoint(action, ctx).await,
         Commands::News(action) => news::endpoint(action, ctx).await,
         Commands::Post(action) => post::endpoint(action, ctx).await,
+    }
+}
+
+#[cfg(test)]
+mod args_json_tests {
+    use super::args_request_json_from;
+
+    #[test]
+    fn detects_long_and_short_json_flags() {
+        assert!(args_request_json_from(["--json", "ing", "create"]));
+        assert!(args_request_json_from(["ing", "-j", "create"]));
+        assert!(args_request_json_from(["-jv", "ing", "create"]));
+    }
+
+    #[test]
+    fn stops_at_double_dash() {
+        assert!(!args_request_json_from([
+            "ing", "create", "--", "--json", "-j"
+        ]));
+        assert!(args_request_json_from(["--json", "--", "-j"]));
+    }
+
+    #[test]
+    fn ignores_non_letter_short_tokens() {
+        assert!(!args_request_json_from(["ing", "create", "-5"]));
+        assert!(!args_request_json_from(["ing", "create", "-j5"]));
+        assert!(!args_request_json_from(["ing", "create", "--jsonish"]));
     }
 }

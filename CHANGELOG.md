@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Removed the `anyhow` dependency; the CLI uses only `shared::error::Result`.
 - **Breaking:** `post show` human mode prints plain Markdown on stdout;
   `termimad` dependency removed.
 - **Breaking:** unified `--json` (`-j`) contract for all commands. Success
