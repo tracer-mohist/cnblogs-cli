@@ -46,13 +46,21 @@ async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
         ctx.terminal
             .writeln(format!("[Ok] {}", resp.status().bright_green()))
     } else {
-        let status = resp.status();
+        let status = resp.status().as_u16();
         let body = resp
             .text()
             .await
             .map_err(|err| Error::from(anyhow::Error::from(err)))?;
-        ctx.terminal
-            .writeln(format!("[Err] {}: {}", status.red(), body.red()))
+        let message = if body.is_empty() {
+            format!("HTTP {status}")
+        } else {
+            body
+        };
+        // Auth/NotFound mapping from status is PR 3; keep status on Api for now.
+        Err(Error::Api {
+            message,
+            status: Some(status),
+        })
     }
 }
 

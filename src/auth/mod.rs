@@ -64,12 +64,8 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
         ctx.terminal
             .writeln(format!("🎉 欢迎，{}！", name.bright_green()))?;
     } else {
-        let status = resp.status().as_u16();
         let r = resp.into_no_parse_result().await?;
-        return Err(Error::Api {
-            message: r.into_format(),
-            status: Some(status),
-        });
+        return Err(r.into_api_error());
     }
     Ok(())
 }

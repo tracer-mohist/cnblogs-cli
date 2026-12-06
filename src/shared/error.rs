@@ -65,8 +65,9 @@ impl Error {
 impl From<anyhow::Error> for Error {
     fn from(err: anyhow::Error) -> Self {
         // Catch-all: unclassified anyhow → Api (exit 5).
+        // `{err:#}` keeps the full context chain for stderr.
         Self::Api {
-            message: err.to_string(),
+            message: format!("{err:#}"),
             status: None,
         }
     }
@@ -138,5 +139,20 @@ mod tests {
         let err = Error::from(anyhow::anyhow!("opaque"));
         assert_eq!(err.exit_code(), 5);
         assert!(matches!(err, Error::Api { status: None, .. }));
+    }
+
+    #[test]
+    fn anyhow_preserves_context_chain() {
+        let err = Error::from(anyhow::anyhow!("root").context("outer"));
+        match err {
+            Error::Api {
+                message,
+                status: None,
+            } => {
+                assert!(message.contains("outer"), "{message}");
+                assert!(message.contains("root"), "{message}");
+            }
+            other => panic!("expected Api catch-all, got {other:?}"),
+        }
     }
 }

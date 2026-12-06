@@ -82,7 +82,7 @@ async fn handle_delete_action(action: IngDelete, ctx: &mut Context) -> Result<()
             .into_no_parse_result()
             .await?
     };
-    ctx.terminal.writeln(a.into_format())
+    ctx.terminal.writeln(a.into_success_line()?)
 }
 
 /// 发布闪存实现
@@ -93,7 +93,7 @@ async fn handle_create_action(action: IngContent, ctx: &mut Context) -> Result<(
         .into_no_parse_result()
         .await?;
 
-    ctx.terminal.writeln(a.into_format())
+    ctx.terminal.writeln(a.into_success_line()?)
 }
 
 /// 回复功能实现
@@ -103,7 +103,7 @@ async fn handle_replay_action(action: IngReplayContent, ctx: &mut Context) -> Re
         .into_no_parse_result()
         .await?;
 
-    ctx.terminal.writeln(a.into_format())
+    ctx.terminal.writeln(a.into_success_line()?)
 }
 
 /// 处理单条展示信息

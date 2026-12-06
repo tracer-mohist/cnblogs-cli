@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ing` create/delete/replay and `post replay` return a typed error (non-zero
+  exit; message on stderr) on HTTP failure instead of printing `[Err]` to
+  stdout and exiting 0.
 - Clippy/`-D warnings` gate cleared for the current tree; lint exceptions use
   `#[expect(..., reason = "...")]` only.
 - Ing pretty-format parsing failures propagate as `Result` instead of falling
