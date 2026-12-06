@@ -22,7 +22,7 @@ pub enum PostAction {
 #[derive(Debug, Args, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListArgs {
-    /// `博客名称，api接口的blog_app，默认当前用户，也可以指定`。
+    /// 博客名称，API 接口的 `blog_app`，默认当前用户，也可以指定。
     #[arg(
         value_name = "Blog name",
         help = "博客名称，api接口的blog_app，默认当前用户，也可以指定。",

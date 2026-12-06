@@ -1,8 +1,5 @@
 use chrono::{DateTime, Datelike, Local, NaiveDateTime, Utc};
 
-#[path = "rfc3339_or_naive.rs"]
-pub mod rfc3339_or_naive;
-
 pub trait DateFormatExt {
     fn as_time_age(&self) -> String;
 }

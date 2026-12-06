@@ -1,3 +1,4 @@
+use anyhow::Result;
 use chrono::NaiveDateTime;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
@@ -27,10 +28,10 @@ pub struct IngInfo {
 }
 
 impl IngInfo {
-    pub fn format(self) -> String {
-        let content = self.content.clone().extract_name().unwrap_or(self.content);
-        let icon_tag = self.icons.clone().extract_tag().unwrap_or_default();
-        format!(
+    pub fn format(self) -> Result<String> {
+        let content = self.content.extract_name()?;
+        let icon_tag = self.icons.extract_tag()?;
+        Ok(format!(
             "{name}：{content}{icon_tag}{emoji:>4}{time}[#{id}]{lucky}{public}{sender}{comments}",
             name = self.user_display_name.blue(),
             content = content,
@@ -42,21 +43,7 @@ impl IngInfo {
             public = tag_public(self.is_private),
             sender = tag_sender(self.send_from),
             comments = tag_comment_count(self.comment_count)
-        )
-        //
-        // format!(
-        //     "[#{id}]{name}：{content}{icon_tag}{emoji:>4}{time}{lucky}{public}{sender}{comments}",
-        //     name = self.user_display_name.blue(),
-        //     content = content,
-        //     icon_tag = icon_tag,
-        //     emoji = "📎",
-        //     time = self.date_added.as_time_ago().blue(),
-        //     id = self.id.bright_green(),
-        //     lucky = tag_lucky(self.is_lucky),
-        //     public = tag_public(self.is_private),
-        //     sender = tag_sender(self.send_from),
-        //     comments = tag_comment_count(self.comment_count)
-        // )
+        ))
     }
 }
 
@@ -75,17 +62,16 @@ pub struct IngComment {
 }
 
 impl IngComment {
-    pub fn format(self) -> String {
-        let content = self.content.clone().extract_name().unwrap_or(self.content);
-        // let icon_tag = self.icons.extract_tag().unwrap();
-        format!(
+    pub fn format(self) -> Result<String> {
+        let content = self.content.extract_name()?;
+        Ok(format!(
             "{name}：{content}{emoji:>4}{time}[#{id}]",
             name = self.user_display_name.blue(),
             content = content,
             emoji = "📎",
             time = self.date_added.as_time_age(),
             id = self.id.bright_green(),
-        )
+        ))
     }
 }
 
@@ -97,12 +83,12 @@ pub struct IngDetail {
 }
 
 impl IngDetail {
-    pub fn format(self) -> String {
-        let res = format!("{}\n", self.status.format());
+    pub fn format(self) -> Result<String> {
+        let res = format!("{}\n", self.status.format()?);
 
-        self.comments.into_iter().fold(res, |mut acc, x| {
-            acc = format!("{}{:>4}{}\n", acc, "", x.format());
-            acc
+        self.comments.into_iter().try_fold(res, |mut acc, x| {
+            acc = format!("{}{:>4}{}\n", acc, "", x.format()?);
+            Ok(acc)
         })
     }
 }

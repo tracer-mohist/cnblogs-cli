@@ -15,7 +15,7 @@ pub struct NewsInfo {
     pub view_count: u64,
     pub comment_count: u64,
     pub digg_count: u64,
-    #[serde(with = "crate::tools::timer::rfc3339_or_naive")]
+    #[serde(with = "crate::tools::rfc3339_or_naive")]
     pub date_added: DateTime<Utc>,
 }
 

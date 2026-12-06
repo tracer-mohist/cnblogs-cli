@@ -1,7 +1,8 @@
 //!
-//! 闪存API
+//! 闪存 API
 //!
-//! raw_*`类型直接返回anyhow::Result`<reqwest::Response>，提供原始的reponse，供自定义处理逻辑。
+//! `raw_*` 类型直接返回 `anyhow::Result<reqwest::Response>`，提供原始的
+//! response，供自定义处理逻辑。
 //!
 
 use anyhow::{Ok, Result};

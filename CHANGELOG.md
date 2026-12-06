@@ -32,11 +32,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   workflow expressions passed through environment variables.
 - Removed the Node-based commitlint CI job and the Python runtime used only to
   parse `mise.toml`. Mise tasks stay single-call by convention.
+- Replaced `lazy_static` with std `LazyLock` for the fixed regex helpers.
+- Refreshed `Cargo.lock` (~180 crates), including clap 4.5→4.6, tokio, reqwest,
+  rand 0.10, and html2md 0.2.15→0.2.17 (html5ever 0.27→0.39). Visible effect:
+  fenced code blocks from html2md now include a language tag (such as a
+  `rust` fence opener) where the previous version emitted bare fences.
 
 ### Fixed
 
 - Clippy/`-D warnings` gate cleared for the current tree; lint exceptions use
   `#[expect(..., reason = "...")]` only.
+- Ing pretty-format parsing failures propagate as `Result` instead of falling
+  back with `unwrap_or`.
+
 
 ## [0.3.0] - 2026-02-05
 

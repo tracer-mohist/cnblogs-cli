@@ -36,7 +36,7 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
         // 不显示评论，pretty输出。
         (true, false) => {
             for x in resp {
-                ctx.terminal.writeln(x.format())?;
+                ctx.terminal.writeln(x.format()?)?;
             }
         }
         // 显示评论，json格式输出。
@@ -52,7 +52,7 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
                 ctx.terminal.writeln(
                     api::ing::get_status_with_comment(&ctx.client, v)
                         .await?
-                        .format(),
+                        .format()?,
                 )?;
             }
         }
@@ -105,8 +105,8 @@ async fn handle_show_action(action: IngShowDetail, ctx: &mut Context) -> Result<
     // 显示评论
     if action.comments {
         let r = api::ing::get_status_with_comment(&ctx.client, res).await?;
-        ctx.terminal.writeln(r.format())
+        ctx.terminal.writeln(r.format()?)
     } else {
-        ctx.terminal.writeln(res.format())
+        ctx.terminal.writeln(res.format()?)
     }
 }
