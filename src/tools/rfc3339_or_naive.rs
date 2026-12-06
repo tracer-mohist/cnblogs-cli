@@ -1,41 +1,61 @@
-use std::time::Duration;
+//! Serde helpers for Cnblogs timestamps that may be RFC 3339 (with offset)
+//! or a timezone-less civil datetime in fixed UTC+8.
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use jiff::{Timestamp, civil::DateTime};
 use serde::{Deserialize, Deserializer, Serializer, de};
 
-pub fn serialize<S>(dt: &DateTime<Utc>, serializer: S) -> Result<S::Ok, S::Error>
+use crate::tools::timer::civil_to_cnblogs_timestamp;
+
+pub fn serialize<S>(ts: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
-    serializer.serialize_str(&dt.to_rfc3339())
+    serializer.serialize_str(&ts.to_string())
 }
 
-pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
+pub fn deserialize<'de, D>(deserializer: D) -> Result<Timestamp, D::Error>
 where
     D: Deserializer<'de>,
 {
     let s = String::deserialize(deserializer)?;
+    parse_rfc3339_or_cnblogs_naive(&s).map_err(de::Error::custom)
+}
 
-    // 首先尝试解析RFC3339格式（带时区）
-    if let Ok(dt) = DateTime::parse_from_rfc3339(&s) {
-        return Ok(dt.with_timezone(&Utc));
+/// Parse an RFC 3339 instant, or a Cnblogs civil datetime in fixed UTC+8.
+pub fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, String> {
+    if let Ok(ts) = s.parse::<Timestamp>() {
+        return Ok(ts);
     }
 
-    // 2026-01-22T18:35:49.593
-    if let Ok(parsed) = NaiveDateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M:%S%.3f") {
-        let adjusted = parsed - Duration::from_hours(8);
-        return Ok(Utc.from_utc_datetime(&adjusted));
+    // 2026-01-22T18:35:49.593 or 2026-01-22T18:35:49 — Cnblogs local (+08:00).
+    if let Ok(civil) = s.parse::<DateTime>() {
+        return civil_to_cnblogs_timestamp(civil).map_err(|err| err.to_string());
     }
 
-    // 2026-01-22T18:35:49
-    if let Ok(parsed) = NaiveDateTime::parse_from_str(&s, "%Y-%m-%dT%H:%M:%S") {
-        let adjusted = parsed - Duration::from_hours(8);
-        return Utc
-            .from_local_datetime(&adjusted)
-            .single()
-            .map(|dt| dt.with_timezone(&Utc))
-            .ok_or_else(|| de::Error::custom(format!("无效的时间格式: {s}")));
+    Err(format!("无效的时间格式: {s}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_rfc3339_with_offset() {
+        let ts = parse_rfc3339_or_cnblogs_naive("2026-01-20T15:40:00+08:00").unwrap();
+        assert_eq!(ts.to_string(), "2026-01-20T07:40:00Z");
     }
 
-    Err(de::Error::custom(format!("无效的时间格式: {s}")))
+    #[test]
+    fn parses_naive_as_fixed_plus_eight() {
+        let with_millis = parse_rfc3339_or_cnblogs_naive("2026-01-22T18:35:49.593").unwrap();
+        assert_eq!(with_millis.to_string(), "2026-01-22T10:35:49.593Z");
+
+        let whole_seconds = parse_rfc3339_or_cnblogs_naive("2025-11-27T11:32:00").unwrap();
+        assert_eq!(whole_seconds.to_string(), "2025-11-27T03:32:00Z");
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(parse_rfc3339_or_cnblogs_naive("not-a-time").is_err());
+    }
 }

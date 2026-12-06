@@ -7,10 +7,7 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-  # Direct dependency; no maintained drop-in without a larger API change.
-  { id = "RUSTSEC-2026-0543", reason = "chrono is still required for CLI date display; revisit when migrating clocks" },
-]
+ignore = []
 
 [licenses]
 version = 2
@@ -29,11 +26,6 @@ allow = [
   "CDLA-Permissive-2.0",
   "OpenSSL",
 ]
-
-# Inherited dependency; replacing html2md is out of scope this round.
-[[licenses.exceptions]]
-crate = "html2md"
-allow = ["GPL-3.0-or-later"]
 
 [bans]
 multiple-versions = "warn"

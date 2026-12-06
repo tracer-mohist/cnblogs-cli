@@ -6,7 +6,7 @@
 //         "DateAdded": "2019-04-05T23:33:05.263",
 //         "FromCNBlogs": true
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
@@ -21,18 +21,18 @@ pub struct FavInfo {
     pub link_url: String,
     pub summary: Option<String>,
     pub tags: Vec<String>,
-    pub date_added: NaiveDateTime,
+    pub date_added: DateTime,
     pub from_c_n_blogs: bool,
 }
 
 impl FavInfo {
-    pub fn into_format(self) -> String {
-        format!(
+    pub fn into_format(self) -> anyhow::Result<String> {
+        Ok(format!(
             "{title}   [#{id}][收藏@ {date}]\n{link}\n",
             title = self.title.bold().cyan(),
             id = self.wz_link_id.bright_green(),
-            date = self.date_added.as_time_age(),
+            date = self.date_added.as_time_age()?,
             link = self.link_url.blue(),
-        )
+        ))
     }
 }

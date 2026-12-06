@@ -25,6 +25,15 @@ mise exec -- rustc --version
 # must match rust-toolchain.toml (currently 1.100.1)
 ```
 
+## Rust version policy
+
+This project tracks the latest stable Rust. There is no long-term support
+channel. `rust-toolchain.toml` pins the exact toolchain used locally and in CI;
+`Cargo.toml` `rust-version` holds the same major.minor. Bump both together in a
+small PR about every six weeks when a new stable lands. Dependabot’s
+`rust-toolchain` ecosystem opens that bump; `check:rust-version` fails if the
+two files drift.
+
 ## Tasks
 
 List tasks:
@@ -48,6 +57,7 @@ Leaf checks:
 - `check:scripts` — Fail if shellcheck fails
 - `check:workflows` — Fail if actionlint or zizmor fails
 - `check:deny` — Fail if cargo-deny finds license, advisory, or ban issues
+- `check:rust-version` — Fail if `rust-version` major.minor ≠ toolchain channel
 
 Apply formatting:
 

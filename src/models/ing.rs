@@ -1,5 +1,5 @@
 use anyhow::Result;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub struct IngInfo {
     pub is_private: bool,
     pub is_lucky: bool,
     pub comment_count: u64,
-    pub date_added: NaiveDateTime,
+    pub date_added: DateTime,
     pub user_alias: String,
     pub user_display_name: String,
     pub user_icon_url: String,
@@ -31,13 +31,14 @@ impl IngInfo {
     pub fn format(self) -> Result<String> {
         let content = self.content.extract_name()?;
         let icon_tag = self.icons.extract_tag()?;
+        let time = self.date_added.as_time_age()?;
         Ok(format!(
             "{name}：{content}{icon_tag}{emoji:>4}{time}[#{id}]{lucky}{public}{sender}{comments}",
             name = self.user_display_name.blue(),
             content = content,
             icon_tag = icon_tag,
             emoji = "📎",
-            time = self.date_added.as_time_age().blue(),
+            time = time.blue(),
             id = self.id.bright_green(),
             lucky = tag_lucky(self.is_lucky),
             public = tag_public(self.is_private),
@@ -52,7 +53,7 @@ impl IngInfo {
 pub struct IngComment {
     pub id: u64,
     pub content: String,
-    pub date_added: NaiveDateTime,
+    pub date_added: DateTime,
     pub status_id: u64,
     pub user_alias: String,
     pub user_display_name: String,
@@ -64,12 +65,13 @@ pub struct IngComment {
 impl IngComment {
     pub fn format(self) -> Result<String> {
         let content = self.content.extract_name()?;
+        let time = self.date_added.as_time_age()?;
         Ok(format!(
             "{name}：{content}{emoji:>4}{time}[#{id}]",
             name = self.user_display_name.blue(),
             content = content,
             emoji = "📎",
-            time = self.date_added.as_time_age(),
+            time = time,
             id = self.id.bright_green(),
         ))
     }

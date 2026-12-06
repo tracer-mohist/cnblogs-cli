@@ -62,7 +62,7 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     // TODO: 优化
     // 处理快平台
     let html: String = serde_json::from_str(&body)?;
-    let md = html2md::parse_html(&html);
+    let md = crate::tools::html_md::html_to_markdown(&html)?;
     let mds = MadSkin::default_light();
     mds.write_text_on(&mut ctx.terminal.stdout, &md)?;
     Ok(())
