@@ -33,25 +33,28 @@ use shared::error::Result;
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
-    match try_main().await {
+    let cli = Cli::parse();
+    let json = cli.json;
+    match try_main(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            // Human mode: errors only on stderr. JSON error bodies arrive in PR 4.
             #[expect(
                 clippy::print_stderr,
-                reason = "process-level human errors must go to stderr before ExitCode"
+                reason = "process-level errors must go to stderr before ExitCode"
             )]
             {
-                eprintln!("{err}");
+                if json {
+                    eprintln!("{}", err.to_json_string());
+                } else {
+                    eprintln!("{err}");
+                }
             }
             err.process_exit_code()
         }
     }
 }
 
-async fn try_main() -> Result<()> {
-    let cli = Cli::parse();
-
+async fn try_main(cli: Cli) -> Result<()> {
     let mut ctx = Context::new()?;
     ctx.json = cli.json;
     run(cli, &mut ctx).await

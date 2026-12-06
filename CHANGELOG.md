@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** unified `--json` (`-j`) contract for all commands. Success
+  prints one JSON value on stdout (snake_case fields, RFC 3339 `+08:00`
+  timestamps, no `ok` envelope). Failures leave stdout empty and print
+  `{"error":{"code","message","status?"}}` on stderr. Removed `-s`/`--style`.
+  See [docs/json.md](docs/json.md).
 - HTTP goes through a single `ApiClient` in `shared/http.rs` (Bearer +
   `authorization-type: pat`, `https_only`, connect timeout 10s). Default
   **total request timeout is now 30s** (previously unset / no overall limit);
@@ -33,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Typed CLI errors (`thiserror` in `shared/error.rs`) with stable process exit
   codes: usage `2`, auth `3`, not found `4`, other API/business `5`, I/O `6`,
   decode `7`, panic `101` (see [docs/architecture.md](docs/architecture.md)).
-  Failures print to stderr in human mode; JSON error bodies come later.
+  Failures print to stderr (human text or JSON with `--json`).
 - Source layout moved to fractal domains (`auth`, `ing`, `post`, `news`,
   `fav`) plus `shared/`; see [docs/architecture.md](docs/architecture.md).
   CLI names and behavior unchanged in that step.

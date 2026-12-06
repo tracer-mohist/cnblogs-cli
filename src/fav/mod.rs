@@ -12,8 +12,13 @@ pub(crate) async fn endpoint(cmd: FaverateCommand, ctx: &mut Context) -> Result<
         FaverateAction::List(arg) => handle_list(arg, ctx).await,
     }
 }
+
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    for x in api::list_bookmarks(&ctx.client, arg).await? {
+    let items = api::list_bookmarks(&ctx.client, arg).await?;
+    if ctx.json {
+        return ctx.terminal.write_json(&items);
+    }
+    for x in items {
         ctx.terminal.writeln(x.into_format()?)?;
     }
     Ok(())

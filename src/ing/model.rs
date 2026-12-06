@@ -1,4 +1,4 @@
-use jiff::civil::DateTime;
+use jiff::Timestamp;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
@@ -8,14 +8,15 @@ use crate::shared::error::Result;
 use crate::shared::timer::DateFormatExt;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct IngInfo {
     pub(crate) id: u64,
     pub(crate) content: String,
     pub(crate) is_private: bool,
     pub(crate) is_lucky: bool,
     pub(crate) comment_count: u64,
-    pub(crate) date_added: DateTime,
+    #[serde(with = "crate::shared::rfc3339_or_naive")]
+    pub(crate) date_added: Timestamp,
     pub(crate) user_alias: String,
     pub(crate) user_display_name: String,
     pub(crate) user_icon_url: String,
@@ -47,11 +48,12 @@ impl IngInfo {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct IngComment {
     pub(crate) id: u64,
     pub(crate) content: String,
-    pub(crate) date_added: DateTime,
+    #[serde(with = "crate::shared::rfc3339_or_naive")]
+    pub(crate) date_added: Timestamp,
     pub(crate) status_id: u64,
     pub(crate) user_alias: String,
     pub(crate) user_display_name: String,
@@ -76,6 +78,7 @@ impl IngComment {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) struct IngDetail {
     #[serde(flatten)]
     pub(crate) status: IngInfo,
@@ -90,5 +93,35 @@ impl IngDetail {
             acc = format!("{}{:>4}{}\n", acc, "", x.format()?);
             Ok(acc)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ing_info_json_is_snake_case_with_offset() {
+        let raw = r#"{
+            "Id": 1,
+            "Content": "hi",
+            "IsPrivate": false,
+            "IsLucky": false,
+            "CommentCount": 0,
+            "DateAdded": "2026-01-22T18:35:49",
+            "UserAlias": "a",
+            "UserDisplayName": "Ada",
+            "UserIconUrl": "",
+            "UserId": 2,
+            "UserGuid": "g",
+            "SendFrom": 1,
+            "Icons": ""
+        }"#;
+        let ing: IngInfo = serde_json::from_str(raw).unwrap();
+        let v = serde_json::to_value(&ing).unwrap();
+        assert_eq!(v["id"], 1);
+        assert!(v.get("Id").is_none());
+        let date = v["date_added"].as_str().unwrap();
+        assert!(date.contains("+08:00"), "{date}");
     }
 }

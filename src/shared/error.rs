@@ -1,7 +1,6 @@
 //! Typed CLI errors and process exit codes.
 //!
-//! JSON error bodies are added in a later architecture PR; this module only
-//! defines kinds, Display text, and exit codes.
+//! JSON error bodies (`--json`) are formatted in [`crate::shared::json_out`].
 
 use std::process::ExitCode;
 
