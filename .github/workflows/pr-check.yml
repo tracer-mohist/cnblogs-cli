@@ -6,9 +6,21 @@ on:
       - opened
       - reopened
       - synchronize
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   commit-check:
+    if: github.event_name == 'pull_request'
     name: Commit Check
     runs-on: ubuntu-latest
     steps:
@@ -21,8 +33,7 @@ jobs:
         uses: wagoid/commitlint-github-action@v6
 
   pr-check:
-    needs: commit-check
-    name: Pull Request Check
+    name: Check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,6 +44,9 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dsherret/rust-toolchain-file@v1
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
 
       - name: Fmt
         run: cargo fmt --check

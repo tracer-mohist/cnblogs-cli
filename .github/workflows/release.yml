@@ -2,54 +2,125 @@ name: Build / Release
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release (e.g. v0.3.0). Must match the Cargo.toml version."
+        required: true
+        type: string
+      create_tag:
+        description: "If the tag does not exist, create it on the branch selected for this run when publishing the release. Leave off to build an existing tag."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      should_release: ${{ steps.check.outputs.should_release }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Read version from Cargo.toml
-        id: version
-        run: |
-          VERSION=$(grep '^version' Cargo.toml | sed 's/.*= "\(.*\)"/\1/')
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Check if release exists
-        id: check
+      - name: Resolve tag
+        id: resolve-tag
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "should_release=false" >> $GITHUB_OUTPUT
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
           else
-            echo "should_release=true" >> $GITHUB_OUTPUT
+            TAG="$GITHUB_REF_NAME"
+          fi
+          TAG="$(printf '%s' "$TAG" | tr -d '[:space:]')"
+          case "$TAG" in
+            v*) ;;
+            *) TAG="v$TAG" ;;
+          esac
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$'; then
+            echo "Invalid tag '$TAG'. Expected vMAJOR.MINOR.PATCH (optional pre-release suffix)."
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag=$TAG version=$VERSION"
+
+      - name: Ensure tag exists
+        if: github.event_name != 'workflow_dispatch' || inputs.create_tag == false
+        env:
+          TAG: ${{ steps.resolve-tag.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} does not exist. Push the tag first, or re-run this workflow with create_tag enabled on the intended branch."
+            exit 1
           fi
 
-      - name: Create and push tag
-        if: steps.check.outputs.should_release == 'true'
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.create_tag && github.sha || steps.resolve-tag.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tag matches Cargo.toml
+        id: resolve
+        env:
+          TAG: ${{ steps.resolve-tag.outputs.tag }}
+          VERSION: ${{ steps.resolve-tag.outputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          CREATE_TAG: ${{ inputs.create_tag }}
         run: |
-          TAG="v${{ steps.version.outputs.version }}"
-          git tag "$TAG"
-          git push origin "$TAG"
+          set -euo pipefail
+          CARGO_VERSION="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ -z "$CARGO_VERSION" ]; then
+            echo "Failed to read version from Cargo.toml"
+            exit 1
+          fi
+          if [ "$VERSION" != "$CARGO_VERSION" ]; then
+            echo "Tag $TAG does not match Cargo.toml version $CARGO_VERSION"
+            exit 1
+          fi
+
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            TAG_SHA="$(git rev-parse "${TAG}^{commit}")"
+            if [ "$TAG_SHA" != "$SHA" ]; then
+              echo "Tag $TAG points at $TAG_SHA, which differs from the checked-out commit $SHA."
+              exit 1
+            fi
+            echo "Tag $TAG already points at $SHA"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$CREATE_TAG" = "true" ]; then
+            echo "Tag $TAG does not exist yet; it will be created on $SHA when the release is published."
+          else
+            echo "Tag $TAG was not found after checkout."
+            exit 1
+          fi
 
   build-release:
     needs: prepare
-    if: needs.prepare.outputs.should_release == 'true'
     name: ${{ matrix.targets.alias }}
     runs-on: ${{ matrix.targets.os }}
+    permissions:
+      contents: write
 
     strategy:
       fail-fast: false
@@ -64,7 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - uses: dsherret/rust-toolchain-file@v1
 
@@ -98,5 +169,6 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.prepare.outputs.version }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
           files: cnb-${{ needs.prepare.outputs.version }}-${{ matrix.targets.target }}.zip
