@@ -1,8 +1,8 @@
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::{
     fs,
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use owo_colors::OwoColorize;
@@ -75,12 +75,12 @@ impl Cache {
         self.username = username.into();
     }
 
-    /// 检查 `OpenAPI` token 文件字段是否为空（不含环境变量）。
+    /// Whether the file's `OpenAPI` token field is empty (ignores env).
     pub(crate) fn is_token_empty(&self) -> bool {
         self.token.trim().is_empty()
     }
 
-    /// 验证缓存数据的有效性（文件内 `OpenAPI` token + account id）。
+    /// Whether the file cache looks usable (`OpenAPI` token + account id).
     pub(crate) fn is_valid(&self) -> bool {
         !self.is_token_empty() && self.id > 0
     }
@@ -196,53 +196,54 @@ impl CacheDir {
         })
     }
 
-    /// 初始化，检查文件夹和目录是否存在，如果不存在则创建
+    /// Ensure the credential directory and file exist.
     pub(crate) fn init(&self) -> Result<()> {
         self.ensure_dir()?;
         self.ensure_file()
     }
 
-    /// 获取缓存目录的完整路径
+    /// Absolute path of the credential directory.
     pub(crate) fn full_cache_dir(&self) -> PathBuf {
         self.home_dir.join(&self.cache_dir)
     }
 
-    /// 获取缓存文件的完整路径
+    /// Absolute path of the credential file.
     pub(crate) fn full_cache_file(&self) -> PathBuf {
         self.full_cache_dir().join(&self.cache_file)
     }
 
-    /// 检查缓存目录是否存在，不存在创建；Unix 下目录权限 `0700`。
+    /// Create the credential directory if missing (Unix create mode `0700`), then force `0700`.
     pub(crate) fn ensure_dir(&self) -> Result<()> {
         let p = self.full_cache_dir();
         if !p.exists() {
-            fs::create_dir_all(&p)?;
+            create_private_dir(&p)?;
         }
         set_dir_mode_private(&p)?;
         Ok(())
     }
 
-    /// 检查缓存文件是否存在，不存在创建；Unix 下文件权限 `0600`。
+    /// Create the credential file if missing (Unix create mode `0600`), then force `0600`.
     pub(crate) fn ensure_file(&self) -> Result<()> {
         let p = self.full_cache_file();
         if !p.exists() {
-            File::create(&p)?;
+            drop(open_private_file(&p)?);
         }
         set_file_mode_private(&p)?;
         Ok(())
     }
 
-    /// 写入缓存文件（Unix 下保持 `0600`）。
+    /// Write the credential file. On Unix, create with mode `0600` (no umask window),
+    /// then always `chmod` to `0600` so a pre-existing world-readable file is tightened.
     pub(crate) fn write(&self, buf: &[u8]) -> Result<()> {
         self.ensure_dir()?;
         let path = self.full_cache_file();
-        let mut f = File::create(&path)?;
+        let mut f = open_private_file(&path)?;
         f.write_all(buf)?;
         set_file_mode_private(&path)?;
         Ok(())
     }
 
-    /// 读取缓存文件
+    /// Read the credential file.
     pub(crate) fn read(&self) -> Result<Vec<u8>> {
         let mut buf = vec![];
         let mut f = File::open(self.full_cache_file())?;
@@ -251,27 +252,67 @@ impl CacheDir {
     }
 }
 
+/// Open (create/truncate) the credential file. On Unix, set create-mode `0600` at open.
+fn open_private_file(path: &Path) -> Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        Ok(OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?)
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)?)
+    }
+}
+
+/// Create the credential directory. On Unix, set create-mode `0700`.
+fn create_private_dir(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(path)?;
+        Ok(())
+    }
+}
+
 #[cfg(unix)]
-fn set_dir_mode_private(path: &std::path::Path) -> Result<()> {
+fn set_dir_mode_private(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn set_dir_mode_private(_path: &std::path::Path) -> Result<()> {
+fn set_dir_mode_private(_path: &Path) -> Result<()> {
     Ok(())
 }
 
 #[cfg(unix)]
-fn set_file_mode_private(path: &std::path::Path) -> Result<()> {
+fn set_file_mode_private(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     Ok(())
 }
 
 #[cfg(not(unix))]
-fn set_file_mode_private(_path: &std::path::Path) -> Result<()> {
+fn set_file_mode_private(_path: &Path) -> Result<()> {
     Ok(())
 }
 
