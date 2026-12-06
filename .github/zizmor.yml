@@ -4,4 +4,4 @@
 rules:
   self-repository:
     ignore:
-      - release-plz.yml:85
+      - release-plz.yml:87

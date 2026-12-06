@@ -133,6 +133,9 @@ dry-run for releases.
 
 Notes:
 
+- In `release-plz.yml`, the action `version` input is the **release-plz CLI**
+  crate version on crates.io (currently pinned to `0.5.0`). It is unrelated to
+  the action’s own tag (for example `v0.5.149`); bump them independently.
 - Release PRs opened with `GITHUB_TOKEN` do **not** get Actions CI automatically
   (GitHub rule). Review the diff and/or run `mise run check` locally before
   merge; you may also dispatch `ci` manually on the branch.
