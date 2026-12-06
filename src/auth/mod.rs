@@ -7,11 +7,13 @@ pub(crate) mod command;
 pub(crate) mod model;
 
 use owo_colors::OwoColorize;
+use serde::Serialize;
 
 use crate::shared::config::Cache;
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::http::ApiClient;
+use crate::shared::json_out::Page;
 
 use self::command::{FollowArg, UserAction, UserCommand};
 
@@ -39,32 +41,68 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
     };
 
     let name = user.display_name.clone();
-    let mut c: Cache = user.into();
+    let mut c: Cache = user.clone().into();
     c.token = token;
     ctx.save_cache(&c)?;
 
-    ctx.terminal
-        .writeln(format!("🎉 欢迎，{}！", name.bright_green()))
+    if ctx.json {
+        ctx.terminal.write_json(&user)
+    } else {
+        ctx.terminal
+            .writeln(format!("🎉 欢迎，{}！", name.bright_green()))
+    }
 }
 
 fn handle_print_token(ctx: &mut Context) -> Result<()> {
-    ctx.terminal
-        .writeln(format!("[Token]: {}", ctx.cache.token.bright_green()))
+    if ctx.json {
+        #[derive(Serialize)]
+        struct TokenBody<'a> {
+            token: &'a str,
+        }
+        ctx.terminal.write_json(&TokenBody {
+            token: &ctx.cache.token,
+        })
+    } else {
+        ctx.terminal
+            .writeln(format!("[Token]: {}", ctx.cache.token.bright_green()))
+    }
 }
 
 async fn user_info(ctx: &mut Context) -> Result<()> {
     let user = api::user_info(&ctx.client).await?;
     let c: Cache = user.clone().into();
     ctx.save_cache(&c)?;
-    ctx.terminal.writeln(user.format_user_info())
+    if ctx.json {
+        ctx.terminal.write_json(&user)
+    } else {
+        ctx.terminal.writeln(user.format_user_info())
+    }
 }
 
-fn handle_logout(ctx: &Context) -> Result<()> {
-    ctx.clean()
+fn handle_logout(ctx: &mut Context) -> Result<()> {
+    ctx.clean()?;
+    if ctx.json {
+        #[derive(Serialize)]
+        struct LoggedOut {
+            logged_out: bool,
+        }
+        ctx.terminal.write_json(&LoggedOut { logged_out: true })
+    } else {
+        Ok(())
+    }
 }
 
 async fn handle_followers(ctx: &mut Context, arg: FollowArg) -> Result<()> {
     let followers = api::user_followers(&ctx.client, &arg).await?;
+
+    if ctx.json {
+        return ctx.terminal.write_json(&Page {
+            items: &followers.items,
+            page_index: arg.page_index,
+            page_size: arg.page_size,
+            total_count: followers.total_count,
+        });
+    }
 
     ctx.terminal.writeln(
         format!(
@@ -82,6 +120,16 @@ async fn handle_followers(ctx: &mut Context, arg: FollowArg) -> Result<()> {
 
 async fn handle_following(ctx: &mut Context, arg: FollowArg) -> Result<()> {
     let following = api::user_following(&ctx.client, &arg).await?;
+
+    if ctx.json {
+        return ctx.terminal.write_json(&Page {
+            items: &following.items,
+            page_index: arg.page_index,
+            page_size: arg.page_size,
+            total_count: following.total_count,
+        });
+    }
+
     ctx.terminal.writeln(
         format!(
             "您关注了 {} 人, 当前{}页，每页数量{}",

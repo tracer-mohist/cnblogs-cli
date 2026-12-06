@@ -1,0 +1,118 @@
+# `--json` command reference
+
+Global flag: `-j` / `--json`. Success: **stdout** is exactly one JSON value
+(no envelope, no `ok`). Failure: **stdout empty**, **stderr** one object:
+
+```json
+{"error":{"code":"usage","message":"..."}}
+```
+
+Optional `status` appears only for HTTP `api` errors. Exit codes follow
+[architecture.md](architecture.md). Field names are `snake_case`. Timestamps
+are RFC 3339 with `+08:00`.
+
+## `user`
+
+| Command | Success shape |
+|---------|----------------|
+| `user login <token>` | `UserInfo` object |
+| `user status` | `UserInfo` object |
+| `user token` | `{"token":"..."}` |
+| `user logout` | `{"logged_out":true}` |
+| `user follower` / `user following` | Page object (API has `total_count`) |
+
+```json
+{
+  "user_id": "...",
+  "space_user_id": 1,
+  "account_id": 2,
+  "blog_id": 3,
+  "display_name": "Ada",
+  "face": "",
+  "avatar": "",
+  "seniority": "",
+  "blog_app": "ada",
+  "following_count": 4,
+  "follower_count": 5,
+  "is_vip": false,
+  "joined": "2020-01-01"
+}
+```
+
+```json
+{
+  "items": [{"alias":"a","space_user_id":1,"display_name":"Ada","blog_app":"ada"}],
+  "page_index": 1,
+  "page_size": 20,
+  "total_count": 1
+}
+```
+
+## `ing`
+
+| Command | Success shape |
+|---------|----------------|
+| `ing list` | Array of statuses (or details with comments) |
+| `ing show <id>` | One status, or status+`comments` when `--comments` |
+| `ing create …` | Created status object, or `{"id":null}` if API body empty |
+| `ing replay …` | `{"id":<status_id>}` |
+| `ing delete <id>` | `{"id":…,"deleted":true}` |
+| `ing delete <id> --cid <cid>` | `{"id":…,"comment_id":…,"deleted":true}` |
+
+```json
+[
+  {
+    "id": 1,
+    "content": "hi",
+    "is_private": false,
+    "is_lucky": false,
+    "comment_count": 0,
+    "date_added": "2026-01-22T18:35:49+08:00",
+    "user_alias": "a",
+    "user_display_name": "Ada",
+    "user_icon_url": "",
+    "user_id": 2,
+    "user_guid": "g",
+    "send_from": 1,
+    "icons": ""
+  }
+]
+```
+
+## `post`
+
+| Command | Success shape |
+|---------|----------------|
+| `post list` | Array of posts |
+| `post show <id>` | `{"id":…,"markdown":"…"}` (+ metadata when available) |
+| `post replay …` | `{"id":<post_id>}` |
+
+```json
+{
+  "id": 19276632,
+  "markdown": "# Title\n\nBody…"
+}
+```
+
+## `news` / `fav`
+
+| Command | Success shape |
+|---------|----------------|
+| `news list` | Array of news items |
+| `fav list` | Array of bookmarks |
+
+```json
+[
+  {
+    "id": 813264,
+    "title": "…",
+    "summary": "…",
+    "topic_id": 570,
+    "topic_icon": null,
+    "view_count": 37,
+    "comment_count": 0,
+    "digg_count": 2,
+    "date_added": "2026-01-20T15:40:00+08:00"
+  }
+]
+```

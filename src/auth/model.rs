@@ -4,10 +4,10 @@ use serde::{Deserialize, Serialize};
 use crate::shared::config::Cache;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct UserInfo {
     pub(crate) user_id: String,
-    #[serde(rename = "SpaceUserID")]
+    #[serde(rename(deserialize = "SpaceUserID", serialize = "space_user_id"))]
     pub(crate) space_user_id: u64,
     pub(crate) account_id: u64,
     pub(crate) blog_id: u64,
@@ -59,7 +59,7 @@ impl UserInfo {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct FollowInfo {
     pub(crate) alias: String,
     pub(crate) space_user_id: u64,
@@ -86,8 +86,36 @@ impl FollowInfo {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct UserFollow {
     pub(crate) items: Vec<FollowInfo>,
     pub(crate) total_count: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_info_json_is_snake_case() {
+        let user = UserInfo {
+            user_id: "u".into(),
+            space_user_id: 1,
+            account_id: 2,
+            blog_id: 3,
+            display_name: "Ada".into(),
+            face: String::new(),
+            avatar: String::new(),
+            seniority: String::new(),
+            blog_app: "ada".into(),
+            following_count: 4,
+            follower_count: 5,
+            is_vip: false,
+            joined: "2020-01-01".into(),
+        };
+        let v = serde_json::to_value(&user).unwrap();
+        assert!(v.get("display_name").is_some());
+        assert!(v.get("DisplayName").is_none());
+        assert_eq!(v["space_user_id"], 1);
+    }
 }

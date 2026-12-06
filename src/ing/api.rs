@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::model::{IngComment, IngDetail, IngInfo};
-use crate::shared::error::Result;
+use crate::shared::error::{Error, Result};
 use crate::shared::http::ApiClient;
 use crate::shared::urls::{COMMENTS_PATH, STATUS};
 
@@ -41,8 +41,18 @@ pub(crate) async fn list_statuses(
 pub(crate) async fn create_status(
     c: &ApiClient,
     content: impl Serialize + Send + Sync,
-) -> Result<u16> {
-    c.post(STATUS).json(&content).status().await
+) -> Result<(u16, Option<IngInfo>)> {
+    let resp = c.post(STATUS).json(&content).send().await?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.map_err(|err| Error::Api {
+        message: err.to_string(),
+        status: None,
+    })?;
+    if text.trim().is_empty() {
+        return Ok((status, None));
+    }
+    let ing = serde_json::from_str(&text).map_err(|err| Error::Decode(err.to_string()))?;
+    Ok((status, Some(ing)))
 }
 
 pub(crate) async fn create_comment(c: &ApiClient, id: u64, content: String) -> Result<u16> {

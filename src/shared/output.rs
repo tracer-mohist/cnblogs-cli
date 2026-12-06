@@ -8,9 +8,8 @@ use std::io::Write;
 
 use anstream::{AutoStream, ColorChoice};
 use anstyle::{AnsiColor, Color, Style};
-use serde::Serialize;
 
-use crate::shared::error::{Error, Result};
+use crate::shared::error::Result;
 
 #[derive(Debug)]
 pub(crate) struct Terminal {
@@ -39,12 +38,6 @@ impl Terminal {
 
     pub(crate) fn write(&mut self, msg: impl Display) -> Result<()> {
         write!(self.stdout, "{msg}")?;
-        Ok(())
-    }
-
-    pub(crate) fn json(&mut self, msg: impl Display + Serialize) -> Result<()> {
-        let body = serde_json::to_string(&msg).map_err(|err| Error::Decode(err.to_string()))?;
-        writeln!(self.stdout, "{body}")?;
         Ok(())
     }
 

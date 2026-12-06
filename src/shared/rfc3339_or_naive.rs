@@ -1,16 +1,20 @@
 //! Serde helpers for Cnblogs timestamps that may be RFC 3339 (with offset)
 //! or a timezone-less civil datetime in fixed UTC+8.
+//!
+//! CLI JSON always serializes as RFC 3339 with a numeric `+08:00` offset.
 
-use jiff::{Timestamp, civil::DateTime};
+use jiff::{Timestamp, ZonedDateTime, civil::DateTime, fmt::strtime};
 use serde::{Deserialize, Deserializer, Serializer, de};
 
-use crate::shared::timer::civil_to_cnblogs_timestamp;
+use crate::shared::timer::{civil_to_cnblogs_timestamp, cnblogs_time_zone};
 
 pub(crate) fn serialize<S>(ts: &Timestamp, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
-    serializer.serialize_str(&ts.to_string())
+    let zdt = ZonedDateTime::new(*ts, cnblogs_time_zone());
+    let formatted = format_zoned_rfc3339(&zdt).map_err(serde::ser::Error::custom)?;
+    serializer.serialize_str(&formatted)
 }
 
 pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Timestamp, D::Error>
@@ -35,6 +39,12 @@ pub(crate) fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, Strin
     Err(format!("无效的时间格式: {s}"))
 }
 
+fn format_zoned_rfc3339(zdt: &ZonedDateTime) -> Result<String, String> {
+    strtime::format("%Y-%m-%dT%H:%M:%S%.f%:z", zdt)
+        .or_else(|_| strtime::format("%Y-%m-%dT%H:%M:%S%:z", zdt))
+        .map_err(|err| err.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,5 +67,16 @@ mod tests {
     #[test]
     fn rejects_garbage() {
         assert!(parse_rfc3339_or_cnblogs_naive("not-a-time").is_err());
+    }
+
+    #[test]
+    fn serializes_with_plus_eight_offset() {
+        let ts = parse_rfc3339_or_cnblogs_naive("2026-01-22T18:35:49").unwrap();
+        let mut buf = Vec::new();
+        let mut ser = serde_json::Serializer::new(&mut buf);
+        serialize(&ts, &mut ser).unwrap();
+        let s = String::from_utf8(buf).unwrap();
+        assert!(s.contains("+08:00"), "{s}");
+        assert!(s.contains("2026-01-22T18:35:49"), "{s}");
     }
 }

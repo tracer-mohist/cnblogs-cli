@@ -14,7 +14,11 @@ pub(crate) async fn endpoint(cmd: NewsCommand, ctx: &mut Context) -> Result<()> 
 }
 
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    for x in api::list_news(&ctx.client, arg).await? {
+    let items = api::list_news(&ctx.client, arg).await?;
+    if ctx.json {
+        return ctx.terminal.write_json(&items);
+    }
+    for x in items {
         ctx.terminal.writeln(x.into_format()?)?;
     }
     Ok(())

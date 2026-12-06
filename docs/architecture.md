@@ -104,7 +104,9 @@ lives in `auth/`, users still run `cnblogs user …`.
 
 ## `--json` contract
 
-- Global `-j` / `--json` only. Remove unused `-s` / `--style` in the JSON PR.
+Per-command examples: [json.md](json.md).
+
+- Global `-j` / `--json` only (`-s` / `--style` removed).
 - **Success:** exit 0; **stdout** is exactly one JSON value (object or array);
   no `ok` field. stderr may hold diagnostics / verbose logs.
 - **Failure:** non-zero exit; **stdout empty**; **stderr** one JSON object
@@ -140,7 +142,7 @@ Drop `termimad`. Human `post show` prints Markdown text from
 | 1 | `refactor: introduce shared and fractal domain layout` | **No** CLI/output changes (this document lands here) |
 | 2 | `refactor: add typed errors and exit codes` | Stable exit codes (this document’s table; scripts may see fewer generic `1`s) |
 | 3 | `refactor: centralize HTTP client` | Shared `ApiClient`; default 30s request timeout; no retries |
-| 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style` |
+| 4 | `feat!: unify --json output for all commands` | Breaking JSON shape; remove `--style`; see [json.md](json.md) |
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown |
 | 6 | `chore: remove anyhow after error migration` | Dependency cleanup only |
 

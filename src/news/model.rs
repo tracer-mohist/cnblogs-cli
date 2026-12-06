@@ -1,12 +1,12 @@
 use jiff::Timestamp;
 use owo_colors::OwoColorize;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::shared::error::Result;
 use crate::shared::timer::DateFormatExt;
 
-#[derive(Debug, Deserialize, Default)]
-#[serde(rename_all = "PascalCase")]
+#[derive(Debug, Deserialize, Serialize, Default)]
+#[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
 pub(crate) struct NewsInfo {
     pub(crate) id: u64,
     pub(crate) title: String,
@@ -43,10 +43,10 @@ mod tests {
     fn test_parse() {
         let a = r#"{
                 "Id": 813264,
-                "Title": "马斯克兑现承诺，开源X推荐算法！100% AI驱动，0人工规则",
-                "Summary": "新智元报道 编辑：定慧 马斯克兑现承诺，X平台全新推荐算法正式开源！这套由 Grok 驱动的 AI 系统，完全取代了人工规则，通过 15 种行为预测精准计算每条帖子的命运。 1 月 11 日，马斯克在X平台上发了一条帖子，宣布将在 7 天内开源X平台全新的推荐算法。 他还承诺，此后每 4 周重复一次",
+                "Title": "title",
+                "Summary": "summary",
                 "TopicId": 570,
-                "TopicIcon": "https://images0.cnblogs.com/news_topic/20150702090016187.png",
+                "TopicIcon": "https://example.com/icon.png",
                 "ViewCount": 37,
                 "CommentCount": 0,
                 "DiggCount": 2,
@@ -55,5 +55,25 @@ mod tests {
 
         let aa: NewsInfo = serde_json::from_str(a).unwrap();
         assert_eq!(aa.id, 813_264);
+    }
+
+    #[test]
+    fn news_info_json_is_snake_case() {
+        let a = r#"{
+                "Id": 813264,
+                "Title": "title",
+                "Summary": "summary",
+                "TopicId": 570,
+                "TopicIcon": null,
+                "ViewCount": 37,
+                "CommentCount": 0,
+                "DiggCount": 2,
+                "DateAdded": "2026-01-20T15:40:00+08:00"
+            }"#;
+        let news: NewsInfo = serde_json::from_str(a).unwrap();
+        let v = serde_json::to_value(&news).unwrap();
+        assert_eq!(v["id"], 813_264);
+        assert!(v.get("Id").is_none());
+        assert!(v["date_added"].as_str().unwrap().contains("+08:00"));
     }
 }
