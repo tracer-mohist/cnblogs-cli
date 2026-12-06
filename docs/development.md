@@ -107,4 +107,12 @@ Release jobs do not restore tool or Cargo caches.
 
 ### Matrix dry-run proof
 
-A no-publish matrix dry-run was run from this branch via `workflow_dispatch` with `dry_run=true` and `tag` matching `Cargo.toml`. Record the successful run URL and artifact names here after that run finishes (see the pull request for the run link).
+No-publish matrix dry-run on pull request [#2](https://github.com/tracer-mohist/cnblogs-cli/pull/2), commit `99675da`, workflow run [47660673337](https://github.com/tracer-mohist/cnblogs-cli/actions/runs/47660673337):
+
+- `create-release` was skipped (no tag created, no GitHub Release)
+- Artifacts retained for every matrix target:
+  - `cnb-0.3.0-aarch64-apple-darwin`
+  - `cnb-0.3.0-x86_64-apple-darwin`
+  - `cnb-0.3.0-x86_64-unknown-linux-gnu`
+  - `cnb-0.3.0-x86_64-unknown-linux-musl`
+  - `cnb-0.3.0-x86_64-pc-windows-msvc`
