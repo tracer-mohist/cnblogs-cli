@@ -1,6 +1,8 @@
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
+use crate::shared::error::{Error, Result};
+
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct NoParseResult {
@@ -19,20 +21,28 @@ pub(crate) struct NoParseResult {
 }
 
 impl NoParseResult {
-    pub(crate) fn into_format(self) -> String {
+    /// Success line for stdout, or typed `Error::Api` with HTTP status (Auth/NotFound mapping is PR 3).
+    pub(crate) fn into_success_line(self) -> Result<String> {
         if self.is_success {
-            format!(
+            Ok(format!(
                 "[{info}] {status_code}",
                 info = "Ok".bright_green(),
                 status_code = self.status_code,
-            )
+            ))
         } else {
-            format!(
-                "[{info}] {status_code}: {msg}",
-                info = "Error".red(),
-                status_code = self.status_code,
-                msg = self.message
-            )
+            Err(self.into_api_error())
+        }
+    }
+
+    pub(crate) fn into_api_error(self) -> Error {
+        let message = if self.message.is_empty() {
+            format!("HTTP {}", self.status_code)
+        } else {
+            self.message
+        };
+        Error::Api {
+            message,
+            status: Some(self.status_code),
         }
     }
 }

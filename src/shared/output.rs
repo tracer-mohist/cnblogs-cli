@@ -8,9 +8,9 @@ use std::io::Write;
 
 use anstream::{AutoStream, ColorChoice};
 use anstyle::{AnsiColor, Color, Style};
-use anyhow::Ok;
-use anyhow::Result;
 use serde::Serialize;
+
+use crate::shared::error::{Error, Result};
 
 #[derive(Debug)]
 pub(crate) struct Terminal {
@@ -38,21 +38,26 @@ impl Terminal {
     }
 
     pub(crate) fn write(&mut self, msg: impl Display) -> Result<()> {
-        Ok(write!(self.stdout, "{msg}")?)
+        write!(self.stdout, "{msg}")?;
+        Ok(())
     }
 
     pub(crate) fn json(&mut self, msg: impl Display + Serialize) -> Result<()> {
-        Ok(writeln!(self.stdout, "{}", serde_json::to_string(&msg)?)?)
+        let body = serde_json::to_string(&msg).map_err(|err| Error::Decode(err.to_string()))?;
+        writeln!(self.stdout, "{body}")?;
+        Ok(())
     }
 
     /// 打印信息（普通输出）
     pub(crate) fn writeln(&mut self, message: impl Display) -> Result<()> {
-        Ok(writeln!(self.stdout, "{message}")?)
+        writeln!(self.stdout, "{message}")?;
+        Ok(())
     }
 
     /// 清除当前行
     pub(crate) fn clear_line(&mut self) -> Result<()> {
-        Ok(write!(self.stdout, "\r\x1b[K")?)
+        write!(self.stdout, "\r\x1b[K")?;
+        Ok(())
     }
 }
 

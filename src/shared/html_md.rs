@@ -1,10 +1,11 @@
 //! HTML → Markdown via `htmd` (Apache-2.0), replacing GPL `html2md`.
 
-use anyhow::{Context, Result};
+use crate::shared::error::{Error, Result};
 
 /// Convert Cnblogs HTML body fragments to Markdown.
 pub(crate) fn html_to_markdown(html: &str) -> Result<String> {
-    htmd::convert(html).context("failed to convert HTML to Markdown")
+    htmd::convert(html)
+        .map_err(|err| Error::Decode(format!("failed to convert HTML to Markdown: {err}")))
 }
 
 #[cfg(test)]

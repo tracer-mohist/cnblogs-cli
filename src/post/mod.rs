@@ -2,11 +2,11 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod model;
 
-use anyhow::Result;
 use owo_colors::OwoColorize;
 use termimad::MadSkin;
 
 use crate::shared::context::Context;
+use crate::shared::error::{Error, Result};
 
 use self::command::{ListArgs, PostAction, PostCommand, ReplayArgs, ShowArgs};
 
@@ -46,27 +46,38 @@ async fn handle_replay(arg: ReplayArgs, ctx: &mut Context) -> Result<()> {
         ctx.terminal
             .writeln(format!("[Ok] {}", resp.status().bright_green()))
     } else {
-        ctx.terminal.writeln(format!(
-            "[Err] {}: {}",
-            resp.status().red(),
-            resp.text().await?.red()
-        ))
+        let status = resp.status().as_u16();
+        let body = resp
+            .text()
+            .await
+            .map_err(|err| Error::from(anyhow::Error::from(err)))?;
+        let message = if body.is_empty() {
+            format!("HTTP {status}")
+        } else {
+            body
+        };
+        // Auth/NotFound mapping from status is PR 3; keep status on Api for now.
+        Err(Error::Api {
+            message,
+            status: Some(status),
+        })
     }
-    // Ok(())
 }
 
 async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     let body = api::raw_show_post(&ctx.client, arg.id)
         .await?
         .text()
-        .await?;
+        .await
+        .map_err(|err| Error::from(anyhow::Error::from(err)))?;
 
     // TODO: 优化
     // 处理快平台
-    let html: String = serde_json::from_str(&body)?;
+    let html: String = serde_json::from_str(&body).map_err(|err| Error::Decode(err.to_string()))?;
     let md = crate::shared::html_md::html_to_markdown(&html)?;
     let mds = MadSkin::default_light();
-    mds.write_text_on(&mut ctx.terminal.stdout, &md)?;
+    mds.write_text_on(&mut ctx.terminal.stdout, &md)
+        .map_err(|err| Error::Io(err.to_string()))?;
     Ok(())
 }
 
@@ -75,5 +86,9 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
 async fn handle_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     let resp = api::raw_list_comments(&ctx.client, &ctx.cache.blog_app, arg.id, arg).await?;
     ctx.terminal.writeln(resp.status())?;
-    ctx.terminal.writeln(resp.text().await?)
+    ctx.terminal.writeln(
+        resp.text()
+            .await
+            .map_err(|err| Error::from(anyhow::Error::from(err)))?,
+    )
 }

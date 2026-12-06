@@ -1,9 +1,9 @@
-use anyhow::anyhow;
 use clap::{Args, Subcommand, ValueEnum, builder::NonEmptyStringValueParser};
 use serde::Serialize;
 use serde_json::json;
 
 use crate::cli::validate_non_zero_id;
+use crate::shared::error::{Error, Result};
 
 #[derive(ValueEnum, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum IngType {
@@ -144,9 +144,9 @@ impl IngContent {
         })
     }
 
-    pub(crate) fn validate(&self) -> anyhow::Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if self.content.is_none() && self.tag.is_empty() {
-            return Err(anyhow!("当 content 为空时，tag 必须提供"));
+            return Err(Error::Usage("当 content 为空时，tag 必须提供".into()));
         }
         Ok(())
     }

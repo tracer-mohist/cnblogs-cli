@@ -5,8 +5,9 @@
 //! correct semantic and does not depend on an IANA tzdb at runtime (important
 //! for windows-msvc and linux-musl release targets).
 
-use anyhow::{Result, anyhow};
 use jiff::{Timestamp, ZonedDateTime, civil::DateTime, fmt::strtime, tz};
+
+use crate::shared::error::{Error, Result};
 
 /// Fixed +08:00 zone for Cnblogs local civil times (no tzdb lookup).
 pub(crate) fn cnblogs_time_zone() -> tz::TimeZone {
@@ -17,7 +18,7 @@ pub(crate) fn cnblogs_time_zone() -> tz::TimeZone {
 pub(crate) fn civil_to_cnblogs_timestamp(civil: DateTime) -> Result<Timestamp> {
     tz::offset(8)
         .to_timestamp(civil)
-        .map_err(|err| anyhow!("invalid Cnblogs datetime {civil}: {err}"))
+        .map_err(|err| Error::Decode(format!("invalid Cnblogs datetime {civil}: {err}")))
 }
 
 fn civil_to_cnblogs_zoned(civil: DateTime) -> Result<ZonedDateTime> {

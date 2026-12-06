@@ -81,8 +81,10 @@ Conventions (every script under `scripts/`):
   files**; no hidden globals. Inputs are positional arguments only.
 - Human messages on stderr; machine-readable results on stdout as `key=value`
   lines.
-- Exit codes: `0` success, `1` failure (including usage errors). Errors say what
-  is wrong and how to fix it.
+- Exit codes for **scripts**: `0` success, `1` failure (including usage errors).
+  Errors say what is wrong and how to fix it. The **`cnblogs` binary** uses the
+  typed exit-code table in [architecture.md](architecture.md) (not this `0`/`1`
+  script convention).
 - Idempotent and read-only: no workspace edits, no network, no `sudo`, no secrets.
 - Aim for about 60 lines or fewer.
 

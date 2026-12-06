@@ -1,10 +1,10 @@
-use anyhow::Result;
 use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
 use super::format::{tag_comment_count, tag_lucky, tag_public, tag_sender};
 use super::strings::{ExtractAtPeople, ExtractIconAlt};
+use crate::shared::error::Result;
 use crate::shared::timer::DateFormatExt;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

@@ -23,29 +23,46 @@ mod news;
 mod post;
 mod shared;
 
-use anyhow::Result;
+use std::process::ExitCode;
+
 use clap::Parser;
 
 use cli::{Cli, Commands};
 use shared::context::Context;
+use shared::error::Result;
 
 #[tokio::main(flavor = "multi_thread")]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
+    match try_main().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            // Human mode: errors only on stderr. JSON error bodies arrive in PR 4.
+            #[expect(
+                clippy::print_stderr,
+                reason = "process-level human errors must go to stderr before ExitCode"
+            )]
+            {
+                eprintln!("{err}");
+            }
+            err.process_exit_code()
+        }
+    }
+}
+
+async fn try_main() -> Result<()> {
     let cli = Cli::parse();
 
     let mut ctx = Context::new()?;
     ctx.json = cli.json;
-    run(cli, &mut ctx).await?;
-    Ok(())
+    run(cli, &mut ctx).await
 }
 
 async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
     match cli.commands {
-        Commands::User(action) => auth::endpoint(action, ctx).await?,
-        Commands::Fav(action) => fav::endpoint(action, ctx).await?,
-        Commands::Ing { action } => ing::endpoint(action, ctx).await?,
-        Commands::News(action) => news::endpoint(action, ctx).await?,
-        Commands::Post(action) => post::endpoint(action, ctx).await?,
+        Commands::User(action) => auth::endpoint(action, ctx).await,
+        Commands::Fav(action) => fav::endpoint(action, ctx).await,
+        Commands::Ing { action } => ing::endpoint(action, ctx).await,
+        Commands::News(action) => news::endpoint(action, ctx).await,
+        Commands::Post(action) => post::endpoint(action, ctx).await,
     }
-    Ok(())
 }

@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Typed CLI errors (`thiserror` in `shared/error.rs`) with stable process exit
+  codes: usage `2`, auth `3`, not found `4`, other API/business `5`, I/O `6`,
+  decode `7`, panic `101` (see [docs/architecture.md](docs/architecture.md)).
+  Failures print to stderr in human mode; JSON error bodies come later.
 - Source layout moved to fractal domains (`auth`, `ing`, `post`, `news`,
   `fav`) plus `shared/`; see [docs/architecture.md](docs/architecture.md).
   CLI names and behavior unchanged in that step.
@@ -69,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ing` create/delete/replay and `post replay` return a typed error (non-zero
+  exit; message on stderr) on HTTP failure instead of printing `[Err]` to
+  stdout and exiting 0.
 - Clippy/`-D warnings` gate cleared for the current tree; lint exceptions use
   `#[expect(..., reason = "...")]` only.
 - Ing pretty-format parsing failures propagate as `Result` instead of falling

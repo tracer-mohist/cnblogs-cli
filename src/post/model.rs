@@ -1,8 +1,8 @@
-use anyhow::Result;
 use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
+use crate::shared::error::Result;
 use crate::shared::html_md::html_to_markdown;
 
 #[derive(Debug, Deserialize, Serialize, Default)]

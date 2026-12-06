@@ -2,6 +2,7 @@ use jiff::Timestamp;
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
+use crate::shared::error::Result;
 use crate::shared::timer::DateFormatExt;
 
 #[derive(Debug, Deserialize, Default)]
@@ -20,7 +21,7 @@ pub(crate) struct NewsInfo {
 }
 
 impl NewsInfo {
-    pub(crate) fn into_format(self) -> anyhow::Result<String> {
+    pub(crate) fn into_format(self) -> Result<String> {
         Ok(format!(
             "{title}\n{summary}\n[#{id}][posted@ {date}][浏览：{vc}][评论：{cc}][点赞：{dc}]\n",
             title = self.title.bold().cyan(),

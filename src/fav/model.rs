@@ -10,6 +10,7 @@ use jiff::civil::DateTime;
 use owo_colors::OwoColorize;
 use serde::Deserialize;
 
+use crate::shared::error::Result;
 use crate::shared::timer::DateFormatExt;
 
 #[derive(Debug, Deserialize, Default)]
@@ -26,7 +27,7 @@ pub(crate) struct FavInfo {
 }
 
 impl FavInfo {
-    pub(crate) fn into_format(self) -> anyhow::Result<String> {
+    pub(crate) fn into_format(self) -> Result<String> {
         Ok(format!(
             "{title}   [#{id}][收藏@ {date}]\n{link}\n",
             title = self.title.bold().cyan(),

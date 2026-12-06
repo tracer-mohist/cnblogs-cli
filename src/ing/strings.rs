@@ -1,7 +1,8 @@
 use std::sync::LazyLock;
 
-use anyhow::{Result, anyhow};
 use owo_colors::OwoColorize;
+
+use crate::shared::error::{Error, Result};
 
 fn at_people_regex() -> &'static regex::Regex {
     static AT_PEOPLE_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -38,8 +39,12 @@ impl ExtractAtPeople for String {
         let mut output = Self::with_capacity(self.len());
 
         for caps in re.captures_iter(&self) {
-            let m = caps.get(0).ok_or_else(|| anyhow!("未找到匹配项"))?;
-            let link_text = caps.get(1).ok_or_else(|| anyhow!("未找到链接文本"))?;
+            let m = caps
+                .get(0)
+                .ok_or_else(|| Error::Decode("未找到匹配项".into()))?;
+            let link_text = caps
+                .get(1)
+                .ok_or_else(|| Error::Decode("未找到链接文本".into()))?;
 
             if let Some(part) = self.get(last_end..m.start()) {
                 output.push_str(part);
@@ -71,7 +76,7 @@ impl ExtractIconAlt for String {
         if let Some(caps) = re.captures(&self) {
             let alt_text = caps
                 .get(1)
-                .ok_or_else(|| anyhow!("未找到 alt 文本"))?
+                .ok_or_else(|| Error::Decode("未找到 alt 文本".into()))?
                 .as_str();
 
             if alt_text.contains("VIP") {
