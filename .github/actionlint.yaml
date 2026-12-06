@@ -1,0 +1,7 @@
+# actionlint 1.7.12 does not yet understand GitHub's `$/` self-repository
+# uses: syntax (rhysd/actionlint#711). Ignore that check until a release
+# that supports it; zizmor already prefers `$/` over `./`.
+paths:
+  .github/workflows/release-plz.yml:
+    ignore:
+      - 'reusable workflow call ".+" at "uses" is not following the format'

@@ -36,7 +36,7 @@ two files drift.
 
 ## Tasks
 
-List tasks:
+List tasks and their descriptions:
 
 ```sh
 mise tasks
@@ -48,82 +48,101 @@ Run the full project gate (same entry as continuous integration):
 mise run check
 ```
 
-Leaf checks:
-
-- `check:fmt` — Fail if rustfmt is needed
-- `check:clippy` — Fail on clippy warnings (`-D warnings`)
-- `check:test` — Fail if tests fail
-- `check:build` — Fail if the development binary does not build
-- `check:scripts` — Fail if shellcheck fails
-- `check:workflows` — Fail if actionlint or zizmor fails
-- `check:deny` — Fail if cargo-deny finds license, advisory, or ban issues
-- `check:rust-version` — Fail if `rust-version` major.minor ≠ toolchain channel
-
-Apply formatting:
+Apply formatting (Rust and shell):
 
 ```sh
 mise run fmt
 ```
 
-Release tasks (scripts under `scripts/release/`):
+Convention: each mise task `run` is a single command (no shell chaining). Compose
+work with `depends`, not multi-step `run` strings. Prefer putting real logic in
+`scripts/` only when a tool needs project-specific checks; otherwise call the
+tool directly from `mise.toml`.
 
-- `release:verify` — Fail if the version tag does not match `Cargo.toml` and CHANGELOG
-- `release:assert-tag-commit` — Fail if the release tag and checked-out commit do not align
-- `release:dry-run` — Host-only build and zip; no tag; no publish
+## Scripts
 
-Pass arguments after `--` when a script needs them locally:
+Layout:
 
-```sh
-mise run release:verify -- v0.3.0
+```text
+scripts/
+├── check/
+│   └── rust-version.sh
+└── release/
+    └── verify.sh
 ```
 
-Convention: each mise task `run` is a single command (no shell chaining). Compose work with `depends`, not multi-step `run` strings.
+Conventions (every script under `scripts/`):
 
-Scripts also run without mise when required tools are on `PATH`:
+- Bash only: `#!/usr/bin/env bash`, executable bit (`100755`). Avoid bash 4-only
+  features (`mapfile`, associative arrays, `${v,,}`) so macOS `/bin/bash` works.
+- Header comment: shebang, one-line `# scripts/<area>/<name>.sh: purpose`, usage,
+  arguments, exit codes. That header is the script’s only documentation.
+- `set -euo pipefail`; `cd` to the repo root yourself; **do not `source` other
+  files**; no hidden globals. Inputs are positional arguments only.
+- Human messages on stderr; machine-readable results on stdout as `key=value`
+  lines.
+- Exit codes: `0` success, `1` failure (including usage errors). Errors say what
+  is wrong and how to fix it.
+- Idempotent and read-only: no workspace edits, no network, no `sudo`, no secrets.
+- Aim for about 60 lines or fewer.
+
+Verify a tag after checking it out (used by `release.yml`):
 
 ```sh
-bash scripts/release/verify-tag.sh v0.3.0
-bash scripts/check/scripts.sh
+bash scripts/release/verify.sh v0.3.0
+# or: mise run release:verify -- v0.3.0
 ```
-
-## Lint exceptions
-
-Clippy and rustc lints live in `Cargo.toml` (`[lints.*]`). Test-only relaxations live in `clippy.toml` (`allow-*-in-tests`).
-
-Do not use `#[allow(...)]`. The only exception channel is `#[expect(lint, reason = "...")]` with a concrete reason. When the lint stops firing, `unfulfilled_lint_expectations` fails the gate so stale exceptions are cleaned up.
 
 ## Continuous integration
 
 Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
 
 - Runs on push and pull request to `main`, and on manual dispatch
-- The only required project check on PRs and branch pushes is the `check` job (`mise run check`)
-- `mise-action` and `Swatinem/rust-cache` restore on every run; they **save only on `main`**
+- The only required project check on PRs and branch pushes is the `check` job
+  (`mise run check`)
+- `mise-action` and `Swatinem/rust-cache` restore on every run; they **save only
+  on `main`**
 - Third-party Actions are pinned to full commit SHAs
 
-Workflow [`.github/workflows/cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml) runs when a pull request is closed and deletes caches scoped to `refs/pull/<n>/merge` only (never `main`).
+Workflow [`.github/workflows/cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml)
+runs when a pull request is closed and deletes caches scoped to
+`refs/pull/<n>/merge` only (never `main`).
+
+Workflow [`.github/workflows/pr-title.yml`](../.github/workflows/pr-title.yml)
+checks that PR titles follow Conventional Commits (squash merge uses the title).
 
 ## Release
 
-Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) is **tag-driven only**:
+Versioning is driven by [release-plz](https://release-plz.dev) on pushes to
+`main` (workflow [`.github/workflows/release-plz.yml`](../.github/workflows/release-plz.yml)):
 
-- `push` of a `v*` tag, or `workflow_call` with an existing `tag` input (for a future release-plz caller after it has created the tag)
-- No `pull_request`, branch `push`, or `workflow_dispatch` triggers; PRs never run the five-platform matrix
-- All five targets build with the default `[profile.release]` first; a GitHub Release is created only after every target succeeds, then zip assets are uploaded
-- Cross builds use [`taiki-e/upload-rust-binary-action`](https://github.com/taiki-e/upload-rust-binary-action) with [`taiki-e/setup-cross-toolchain-action`](https://github.com/taiki-e/setup-cross-toolchain-action) on Linux runners
-- Release notes come from the matching section of [`CHANGELOG.md`](../CHANGELOG.md) via [`taiki-e/create-gh-release-action`](https://github.com/taiki-e/create-gh-release-action)
-- `release:verify` requires the tag to match `Cargo.toml` and a `## [version]` section in CHANGELOG
-- Archive name stays `cnb-<version>-<target>.zip`
-- Release jobs do not use rust-cache
+1. Feature PRs squash into `main`; the squash commit message is the PR title.
+2. `release-plz` opens or updates a release PR that bumps `Cargo.toml` /
+   `Cargo.lock` and prepends a Keep a Changelog section (git-cliff defaults).
+3. Maintainers review that diff (version, changelog grouping, date) and merge.
+4. On that merge, the `release` job creates and pushes a `v*` tag (`git_only`,
+   no crates.io publish, no GitHub Release from release-plz).
+5. The same workflow then `workflow_call`s
+   [`.github/workflows/release.yml`](../.github/workflows/release.yml) with that
+   tag: five targets build first, then the GitHub Release is created and assets
+   are uploaded.
 
-Bump the version in `Cargo.toml` and add the CHANGELOG section before tagging. Continuous integration does not rewrite the package version.
+Manual `git push` of an existing `v*` tag still triggers `release.yml` via
+`push: tags: v*` (same publish path). There is no `workflow_dispatch` or PR
+dry-run for releases.
 
-Local host-only packaging (no cross-compile, no publish):
+Notes:
 
-```sh
-mise run release:dry-run
-```
+- Release PRs opened with `GITHUB_TOKEN` do **not** get Actions CI automatically
+  (GitHub rule). Review the diff and/or run `mise run check` locally before
+  merge; you may also dispatch `ci` manually on the branch.
+- First release PR after enabling release-plz: confirm it counts from `v0.3.0`
+  (inherited tags exist) and that the new changelog section looks right; edit
+  the release PR if needed before merging.
+- Archive name stays `cnb-<version>-<target>.zip`. Release jobs do not use
+  rust-cache.
 
 ## Versioning
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md#public-interface-and-semver) for the public interface and `0.y.z` bump rules.
+See [CONTRIBUTING.md](../CONTRIBUTING.md#public-interface-and-semver) for the
+public interface and `0.y.z` bump rules.

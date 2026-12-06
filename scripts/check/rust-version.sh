@@ -1,33 +1,31 @@
 #!/usr/bin/env bash
-# Fail if Cargo.toml rust-version major.minor != rust-toolchain.toml channel major.minor.
+# scripts/check/rust-version.sh: Fail if Cargo.toml rust-version and rust-toolchain.toml channel major.minor differ.
+# Usage: rust-version.sh
+# Args: none
+# Exit: 0 match; 1 mismatch or unreadable fields
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/lib/common.sh
-source "${SCRIPT_DIR}/../lib/common.sh"
+cd "$(cd "$(dirname "$0")/../.." && pwd)"
 
-cd_repo_root
-require_cmd awk sed
-
-channel="$(
-  awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' rust-toolchain.toml
-)"
+channel="$(awk -F'"' '/^channel[[:space:]]*=/ { print $2; exit }' rust-toolchain.toml || true)"
 if [[ -z "${channel}" ]]; then
-  usage_error "Could not read channel from rust-toolchain.toml"
+	printf '%s\n' "Could not read channel from rust-toolchain.toml" >&2
+	exit 1
 fi
 
-rust_version="$(
-  awk -F'"' '/^rust-version[[:space:]]*=/ { print $2; exit }' Cargo.toml
-)"
+rust_version="$(awk -F'"' '/^rust-version[[:space:]]*=/ { print $2; exit }' Cargo.toml || true)"
 if [[ -z "${rust_version}" ]]; then
-  usage_error "Could not read rust-version from Cargo.toml"
+	printf '%s\n' "Could not read rust-version from Cargo.toml" >&2
+	exit 1
 fi
 
 channel_mm="$(printf '%s\n' "${channel}" | sed -E 's/^([0-9]+\.[0-9]+)(\..*)?$/\1/')"
 version_mm="$(printf '%s\n' "${rust_version}" | sed -E 's/^([0-9]+\.[0-9]+)(\..*)?$/\1/')"
 
 if [[ "${channel_mm}" != "${version_mm}" ]]; then
-  usage_error "rust-version (${rust_version}) major.minor must equal rust-toolchain channel (${channel})"
+	printf '%s\n' \
+		"rust-version (${rust_version}) major.minor must equal rust-toolchain channel (${channel}). Update both in the same change." >&2
+	exit 1
 fi
 
-printf 'check:rust-version OK (%s matches channel %s)\n' "${rust_version}" "${channel}"
+printf 'check:rust-version OK (%s matches channel %s)\n' "${rust_version}" "${channel}" >&2

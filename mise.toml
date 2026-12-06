@@ -4,6 +4,7 @@ lockfile = true
 
 [tools]
 shellcheck = "0.11.0"
+shfmt = "3.15.0"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
 cargo-deny = "0.22.3"
@@ -12,13 +13,9 @@ cargo-deny = "0.22.3"
 description = "Run all project checks."
 depends = ["check:*"]
 
-[tasks."check:fmt"]
+[tasks."check:rustfmt"]
 description = "Fail if rustfmt is needed."
 run = "cargo fmt --all --check"
-
-[tasks.fmt]
-description = "Apply rustfmt to the workspace."
-run = "cargo fmt --all"
 
 [tasks."check:clippy"]
 description = "Fail on clippy warnings."
@@ -32,14 +29,6 @@ run = "cargo test --locked"
 description = "Fail if the development binary does not build."
 run = "cargo build --locked"
 
-[tasks."check:scripts"]
-description = "Fail if shell scripts do not pass shellcheck."
-run = "bash scripts/check/scripts.sh"
-
-[tasks."check:workflows"]
-description = "Fail if workflows do not pass actionlint and zizmor."
-run = "bash scripts/check/workflows.sh"
-
 [tasks."check:deny"]
 description = "Fail if cargo-deny finds license, advisory, or ban issues."
 run = "cargo deny check"
@@ -48,14 +37,34 @@ run = "cargo deny check"
 description = "Fail if Cargo.toml rust-version major.minor differs from rust-toolchain.toml."
 run = "bash scripts/check/rust-version.sh"
 
+[tasks."check:shellcheck"]
+description = "Fail if shell scripts under scripts/ fail shellcheck."
+run = "find scripts -type f -name '*.sh' -exec shellcheck {} +"
+
+[tasks."check:shfmt"]
+description = "Fail if shell scripts under scripts/ are not shfmt-clean."
+run = "shfmt -d scripts"
+
+[tasks."check:actionlint"]
+description = "Fail if GitHub Actions workflows fail actionlint."
+run = "actionlint"
+
+[tasks."check:zizmor"]
+description = "Fail if GitHub Actions workflows fail zizmor."
+run = "zizmor ."
+
+[tasks.fmt]
+description = "Apply rustfmt and shfmt."
+depends = ["fmt:*"]
+
+[tasks."fmt:rust"]
+description = "Apply rustfmt to the workspace."
+run = "cargo fmt --all"
+
+[tasks."fmt:shell"]
+description = "Apply shfmt to scripts/."
+run = "shfmt -w scripts"
+
 [tasks."release:verify"]
 description = "Fail if the version tag does not match Cargo.toml and CHANGELOG."
-run = "bash scripts/release/verify-tag.sh"
-
-[tasks."release:assert-tag-commit"]
-description = "Fail if the release tag and checked-out commit do not align."
-run = "bash scripts/release/assert-tag-commit.sh"
-
-[tasks."release:dry-run"]
-description = "Host-only build and zip without creating a tag or publishing."
-run = "bash scripts/release/dry-run-local.sh"
+run = "bash scripts/release/verify.sh"
