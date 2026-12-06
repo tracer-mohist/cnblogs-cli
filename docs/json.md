@@ -184,6 +184,23 @@ Uses MetaWeblog. List drops system markers such as `[Markdown]` and
 }
 ```
 
+## `image`
+
+| Command | Success shape |
+|---------|----------------|
+| `image upload <path>` | `{"url":"…"}` |
+| upload `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`; `body.file.bits` is `"<N bytes>"`, not base64) |
+
+Uses `metaWeblog.newMediaObject`. Allowed extensions: `png` / `jpg` /
+`jpeg` / `gif` / `webp` / `svg`. Files over **10 MiB** → Usage exit `2`
+(client guard matching the commonly reported Cnblogs single-image limit).
+
+```json
+{
+  "url": "https://img2024.cnblogs.com/blog/…/x.png"
+}
+```
+
 ## `news` / `fav`
 
 | Command | Success shape |

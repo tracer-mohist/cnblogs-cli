@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use crate::auth::command::UserCommand;
 use crate::category::command::CategoryCommand;
 use crate::fav::command::FaverateCommand;
+use crate::image::command::ImageCommand;
 use crate::ing::command::IngAction;
 use crate::news::command::NewsCommand;
 use crate::post::command::PostCommand;
@@ -28,6 +29,7 @@ pub(crate) enum Commands {
     },
     Post(PostCommand),
     Category(CategoryCommand),
+    Image(ImageCommand),
     News(NewsCommand),
     Fav(FaverateCommand),
 }

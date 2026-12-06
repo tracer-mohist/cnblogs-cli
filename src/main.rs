@@ -19,6 +19,7 @@ mod auth;
 mod category;
 mod cli;
 mod fav;
+mod image;
 mod ing;
 mod news;
 mod post;
@@ -129,6 +130,7 @@ async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
         Commands::User(action) => auth::endpoint(action, ctx).await,
         Commands::Category(action) => category::endpoint(action, ctx).await,
         Commands::Fav(action) => fav::endpoint(action, ctx).await,
+        Commands::Image(action) => image::endpoint(action, ctx).await,
         Commands::Ing { action } => ing::endpoint(action, ctx).await,
         Commands::News(action) => news::endpoint(action, ctx).await,
         Commands::Post(action) => post::endpoint(action, ctx).await,

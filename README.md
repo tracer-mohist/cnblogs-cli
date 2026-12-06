@@ -57,6 +57,9 @@ cnblogs post delete 123 --yes
 cnblogs category list                             # hides [Markdown] system markers
 cnblogs category create 'Rust' --dry-run
 cnblogs category create 'Rust'
+
+cnblogs image upload ./shot.png --dry-run         # bits shown as "<N bytes>"
+cnblogs image upload ./shot.png                   # prints URL
 ```
 
 ## Docs
