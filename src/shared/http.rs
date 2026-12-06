@@ -133,6 +133,20 @@ impl ApiRequestBuilder {
         self
     }
 
+    /// Set a request header (e.g. `Content-Type` for XML-RPC).
+    pub(crate) fn header(mut self, name: &str, value: &str) -> Result<Self> {
+        let header_value = HeaderValue::from_str(value)
+            .map_err(|err| Error::Usage(format!("invalid header value for {name}: {err}")))?;
+        self.builder = self.builder.header(name, header_value);
+        Ok(self)
+    }
+
+    /// Set a raw request body (e.g. XML-RPC envelope).
+    pub(crate) fn body(mut self, body: impl Into<reqwest::Body>) -> Self {
+        self.builder = self.builder.body(body);
+        self
+    }
+
     /// Override the client-level total request timeout for this call only.
     pub(crate) fn timeout(mut self, timeout: Duration) -> Self {
         self.builder = self.builder.timeout(timeout);

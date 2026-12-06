@@ -26,6 +26,8 @@ src/
 │   ├── config.rs               # ~/.cnblogs/token + credential resolution
 │   ├── output.rs               # stdout / stderr helpers
 │   ├── http.rs                 # ApiClient + response helpers
+│   ├── metaweblog.rs           # MetaWeblog XML-RPC over ApiClient
+│   ├── write_guard.rs          # --dry-run printer + --yes check
 │   ├── urls.rs                 # API base URL constants
 │   ├── error.rs                # typed Error + exit codes
 │   ├── timer.rs
@@ -98,6 +100,12 @@ lives in `auth/`, users still run `cnblogs user …`.
   `Message`; otherwise the status reason phrase. Transport/timeout failures →
   `Error::Api { status: None }`; body decode failures → `Error::Decode`.
 - **No automatic retries** (CLI is single-shot; writes are not idempotent).
+- MetaWeblog XML-RPC (`shared/metaweblog.rs`) reuses the same `reqwest::Client`
+  inside `ApiClient` (hand-serialized requests, `quick-xml` response parse).
+  Faults map auth-like codes/messages → `Error::Auth`, else `Error::Api`.
+- Write helpers (`shared/write_guard.rs`): `--dry-run` emits
+  `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
+  ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.
 
 ## Errors and exit codes
 
@@ -161,8 +169,8 @@ Human `post show` prints plain Markdown text from `html_to_markdown` (no
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown; clap `--json` usage errors |
 | 6 | `chore: drop anyhow` | Dependency cleanup only |
 
-Auth / feature series (after the layout series above): start with credential
-resolution (`CNBLOGS_TOKEN`, file modes, status token preserve); MetaWeblog
-client and post CRUD follow in later PRs.
+Auth / feature series (after the layout series above): credential resolution
+landed first; next is MetaWeblog client + dry-run/`--yes` guards, then post
+CRUD and related commands.
 
 Do not merge or edit the open release-plz release PR as part of this series.
