@@ -155,7 +155,10 @@ flowchart TD
 `workflow_dispatch` (input: an existing `v*` tag) and a human `git push` of a
 `v*` tag skip the release-plz jobs and enter the same
 `prepare` → `build` → `publish` path. That is how assets can be attached or
-replaced on an already-published release.
+replaced on an already-published release. `build` and `publish` also use
+`if: ${{ !cancelled() && needs.*.result == 'success' }}` so a skipped
+`release-plz-release` ancestor does not skip them (GitHub's default
+`success()` gate would).
 
 Notes:
 
