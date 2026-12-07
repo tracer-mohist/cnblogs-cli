@@ -91,8 +91,8 @@ Conventions (every script under `scripts/`):
 Verify a tag after checking it out (used by `release.yml`):
 
 ```sh
-bash scripts/release/verify.sh v0.3.0
-# or: mise run release:verify -- v0.3.0
+bash scripts/release/verify.sh v1.0.0
+# or: mise run release:verify -- v1.0.0
 ```
 
 ## Continuous integration
@@ -141,9 +141,9 @@ Notes:
 - Release PRs opened with `GITHUB_TOKEN` do **not** get Actions CI automatically
   (GitHub rule). Review the diff and/or run `mise run check` locally before
   merge; you may also dispatch `ci` manually on the branch.
-- First release PR after enabling release-plz: confirm it counts from `v0.3.0`
-  (inherited tags exist) and that the new changelog section looks right; edit
-  the release PR if needed before merging.
+- Release PRs should count from the latest `v*` tag (the current baseline is
+  `v1.0.0`). Confirm the new changelog section looks right; edit the release
+  PR if needed before merging.
 - Archive name stays `cnblogs-<version>-<target>.zip`. Release jobs do not use
   rust-cache.
 
@@ -159,45 +159,15 @@ There is **no** documented package-level field for an old-name mapping;
 [release-plz#2512](https://github.com/release-plz/release-plz/pull/2512) and
 explicitly folded into `git_tag_name` instead of becoming a separate override.
 
-After [#11](https://github.com/tracer-mohist/cnblogs-cli/pull/11) renamed
-`cnblogs_lib` → `cnblogs`, tag `v0.3.0` still pointed at a tree whose
-`Cargo.toml` name was `cnblogs_lib`. Every later `release-plz-pr` run failed
-with `cannot find package "cnblogs" in workspace "/tmp/release-plz-cnblogs-*/worktree"`
-(lookup in
-[`cargo_utils::workspace_package`](https://github.com/release-plz/release-plz/blob/release-plz-v0.5.0/crates/cargo_utils/src/cargo.rs)),
-so the release PR stayed stuck at `v0.3.1` and never picked up post-rename
-breaking changes.
-
-**Maintainer recovery (manual baseline tag — do not run from CI/agents):**
-
-1. Use a commit where `[package].name` is already `cnblogs` and
-   `version = "0.3.0"` matches the tag you will move. The rename squash is
-   `8bd6612` (`refactor!: rename crate and binary to cnblogs`).
-2. Force-move the existing baseline tag onto that commit (creates no new SemVer;
-   avoids inventing `v0.3.1` while `Cargo.toml` is still `0.3.0`):
-
-   ```bash
-   git fetch origin
-   git tag -f v0.3.0 8bd6612
-   git push -f origin refs/tags/v0.3.0
-   ```
-
-3. **Consequence:** `push: tags: v*` starts `release.yml` again for `v0.3.0`.
-   Cancel that workflow run if you do not want to rebuild/republish `0.3.0`
-   assets. Do **not** create `v0.4.0` (or any newer `v*`) by hand — that would
-   publish a release outside the release-plz PR flow.
-4. After this docs/`release-plz.toml` fix is on `main` (or after a no-op push),
-   `release-plz-pr` should update the open release PR from `0.3.1` to
-   **`0.4.0`**: under `0.y.z` rules, commits after the rename include
-   `feat!` / `refactor!` (and further `feat:` work), so the next bump is minor
-   `0.3.0 → 0.4.0`. Leave the release PR for human review; do not close it from
-   automation.
+The current baseline is `v1.0.0` on a tree whose `[package].name` is already
+`cnblogs`. Older `v0*` tags were removed when that baseline was cut.
 
 If you ever rename the Cargo package again, retag (or add) a `v*` baseline on a
-commit that already uses the **new** name before expecting `release-plz` to
-resume.
+commit that already uses the **new** name and a matching `Cargo.toml` version
+before expecting `release-plz` to resume. Do not push `v*` tags from agents
+except through the release-plz PR flow; a `v*` push triggers `release.yml`.
 
 ## Versioning
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#public-interface-and-semver) for the
-public interface and `0.y.z` bump rules.
+public interface and SemVer bump rules.

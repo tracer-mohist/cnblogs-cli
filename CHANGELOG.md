@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
 ### Fixed
 
 - `user status` no longer clears OpenAPI / MetaWeblog secrets when refreshing
@@ -144,5 +146,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [cnblogs/cli](https://github.com/cnblogs/cli). This changelog tracks changes
   after the hard fork; it does not backfill upstream release notes.
 
-[Unreleased]: https://github.com/tracer-mohist/cnblogs-cli/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/tracer-mohist/cnblogs-cli/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/tracer-mohist/cnblogs-cli/releases/tag/v1.0.0
 [0.3.0]: https://github.com/tracer-mohist/cnblogs-cli/releases/tag/v0.3.0
