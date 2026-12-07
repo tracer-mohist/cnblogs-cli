@@ -4,9 +4,10 @@
 # git_only reconstructs the workspace at the latest matching tag and looks up
 # the *current* Cargo package name there. There is no config field to map an
 # old package name after a rename (git_only_release_tag_name was considered in
-# release-plz#2512 and folded into git_tag_name). If the latest v* tag still
-# points at a commit whose [package].name differs (e.g. pre-#11 `cnblogs_lib`),
-# release-pr fails with `cannot find package "cnblogs" in workspace …/worktree`.
+# release-plz#2512 and folded into git_tag_name). The current baseline is
+# v1.0.0 (package name `cnblogs`). If a later rename leaves the latest v* tag
+# on a commit whose [package].name differs, release-pr fails with
+# `cannot find package "cnblogs" in workspace …/worktree`.
 # Recovery: maintainer moves/creates a baseline v* tag on a commit that already
 # uses the current package name — see docs/development.md (do not push tags from
 # agents; a v* push triggers release.yml).

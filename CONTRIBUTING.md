@@ -18,7 +18,7 @@ Project MIT text is in [LICENSE](LICENSE). Upstream’s original MIT text is unc
 
 ## Public interface and SemVer
 
-While the package version is `0.y.z`, this project follows Cargo’s `0.x` compatibility rules: breaking changes bump `y`, other changes bump `z`.
+From `1.0.0`, this project follows SemVer: breaking changes bump the major version, compatible features bump minor, and fixes bump patch.
 
 The public interface for SemVer is:
 
