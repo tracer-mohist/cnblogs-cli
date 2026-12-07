@@ -115,29 +115,53 @@ checks that PR titles follow Conventional Commits (squash merge uses the title).
 
 ## Release
 
-Versioning is driven by [release-plz](https://release-plz.dev) on pushes to
-`main` (workflow [`.github/workflows/release-plz.yml`](../.github/workflows/release-plz.yml)):
+Versioning and publishing share one workflow
+([`.github/workflows/release.yml`](../.github/workflows/release.yml)).
+release-plz and binary publish used to live in two files linked by
+`workflow_call`; that split is gone. Tags created with `GITHUB_TOKEN` do
+**not** start a second workflow
+([`GITHUB_TOKEN` trigger rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)),
+so the same run continues from the tag job into build and publish through
+[job outputs and `needs`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs).
+Each job has its own least-privilege
+[`permissions`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idpermissions);
+the workflow-level default is `permissions: {}`.
+
+```mermaid
+flowchart TD
+  mainPush["push to main"] --> plzPr["release-plz-pr"]
+  mainPush --> plzRel["release-plz-release"]
+  plzRel -->|"tag created"| prepare
+  dispatch["workflow_dispatch(tag) or push v* tag"] --> prepare
+  prepare --> build["build matrix (5 targets)"]
+  build --> publish["publish (one job)"]
+```
 
 1. Feature PRs squash into `main`; the squash commit message is the PR title.
-2. `release-plz` opens or updates a release PR that bumps `Cargo.toml` /
-   `Cargo.lock` and prepends a Keep a Changelog section (git-cliff defaults).
+2. On push to `main`, `release-plz-pr` opens or updates a release PR that
+   bumps `Cargo.toml` / `Cargo.lock` and prepends a Keep a Changelog section
+   (git-cliff defaults).
 3. Maintainers review that diff (version, changelog grouping, date) and merge.
-4. On that merge, the `release` job creates and pushes a `v*` tag (`git_only`,
-   no crates.io publish, no GitHub Release from release-plz).
-5. The same workflow then `workflow_call`s
-   [`.github/workflows/release.yml`](../.github/workflows/release.yml) with that
-   tag: five targets build first, then the GitHub Release is created and assets
-   are uploaded.
+4. On that merge, `release-plz-release` creates and pushes a `v*` tag
+   (`git_only`, no crates.io publish, no GitHub Release from release-plz).
+5. If a tag was created, the **same run** continues: `prepare` verifies the
+   tag against `Cargo.toml` and CHANGELOG, `build` compiles five targets and
+   uploads artifacts, then a single `publish` job downloads every archive,
+   creates the GitHub Release as a **draft** (or reuses an existing release),
+   uploads all assets with `gh release upload --repo "$GITHUB_REPOSITORY"
+   --clobber`, and undrafts only after every asset is in place. `publish`
+   never deletes an existing release or tag.
 
-Manual `git push` of an existing `v*` tag still triggers `release.yml` via
-`push: tags: v*` (same publish path). There is no `workflow_dispatch` or PR
-dry-run for releases.
+`workflow_dispatch` (input: an existing `v*` tag) and a human `git push` of a
+`v*` tag skip the release-plz jobs and enter the same
+`prepare` → `build` → `publish` path. That is how assets can be attached or
+replaced on an already-published release.
 
 Notes:
 
-- In `release-plz.yml`, the action `version` input is the **release-plz CLI**
-  crate version on crates.io (currently pinned to `0.5.0`). It is unrelated to
-  the action’s own tag (for example `v0.5.149`); bump them independently.
+- The release-plz action `version` input is the **release-plz CLI** crate
+  version on crates.io (currently pinned to `0.5.0`). It is unrelated to the
+  action’s own tag (for example `v0.5.149`); bump them independently.
 - Release PRs opened with `GITHUB_TOKEN` do **not** get Actions CI automatically
   (GitHub rule). Review the diff and/or run `mise run check` locally before
   merge; you may also dispatch `ci` manually on the branch.
@@ -165,7 +189,7 @@ The current baseline is `v1.0.0` on a tree whose `[package].name` is already
 If you ever rename the Cargo package again, retag (or add) a `v*` baseline on a
 commit that already uses the **new** name and a matching `Cargo.toml` version
 before expecting `release-plz` to resume. Do not push `v*` tags from agents
-except through the release-plz PR flow; a `v*` push triggers `release.yml`.
+except through the release-plz PR flow; a human `v*` push or `workflow_dispatch` still enters the publish path of `release.yml`.
 
 ## Versioning
 

@@ -1,29 +1,112 @@
-# Cross-platform release via community Actions.
-# Triggered only by a version tag (push v* or workflow_call with an existing tag).
-# Builds all targets first; GitHub Release is created only after every target succeeds.
+# Version bump PRs, tagging, binary builds, and GitHub Release in one workflow.
+#
+# Tags created with GITHUB_TOKEN do not start a second workflow (see
+# https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs).
+# After release-plz-release pushes a v* tag, this same run continues to
+# prepare -> build -> publish via job outputs (no workflow_call, no PAT).
+#
+# Human `git push` of a v* tag, or workflow_dispatch with an existing tag,
+# skips the release-plz jobs and enters the same prepare -> build -> publish
+# path (republish/attach assets with --clobber; never deletes an existing
+# release or tag).
 name: release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
-  workflow_call:
+  workflow_dispatch:
     inputs:
       tag:
-        description: "Existing v* tag to publish (must already exist)."
+        description: "Existing v* tag to publish or republish (must already exist)."
         required: true
         type: string
 
-permissions:
-  contents: read
+# Deny by default; each job sets the least privilege it needs.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
+permissions: {}
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
   # Never cancel a publish run.
   cancel-in-progress: false
 
 jobs:
+  release-plz-pr:
+    name: release-plz-pr
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tracer-mohist/cnblogs-cli' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create release PR
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release-pr
+          # release-plz CLI crate version on crates.io (not the action tag).
+          version: 0.5.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release-plz-release:
+    name: release-plz-release
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tracer-mohist/cnblogs-cli' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create git tag
+        id: release
+        uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
+        with:
+          command: release
+          # release-plz CLI crate version on crates.io (not the action tag).
+          version: 0.5.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve created tag
+        id: tag
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          RELEASES: ${{ steps.release.outputs.releases }}
+        run: |
+          set -euo pipefail
+          tag="$(printf '%s\n' "${RELEASES}" | jq -r '.[0].tag')"
+          if [[ -z "${tag}" || "${tag}" == "null" ]]; then
+            echo "release-plz reported releases_created but no tag in outputs" >&2
+            exit 1
+          fi
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
+  # Needs release-plz-release so main-push tagging can feed this job. That job
+  # is skipped on tag push / workflow_dispatch, so the default success() gate
+  # would skip us too — override with !cancelled() and explicit result checks.
+  # https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs
   prepare:
+    name: prepare
+    needs: [release-plz-release]
+    if: ${{ !cancelled() && github.repository == 'tracer-mohist/cnblogs-cli' && ((github.event_name == 'workflow_dispatch' && inputs.tag != '') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (needs.release-plz-release.result == 'success' && needs.release-plz-release.outputs.releases_created == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -32,30 +115,51 @@ jobs:
       version: ${{ steps.verify.outputs.version }}
       tag: ${{ steps.verify.outputs.tag }}
       sha: ${{ steps.verify.outputs.sha }}
-
     steps:
+      - name: Resolve tag
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          PLZ_TAG: ${{ needs.release-plz-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tag=""
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            tag="${INPUT_TAG}"
+          elif [[ "${REF}" == refs/tags/v* ]]; then
+            tag="${REF_NAME}"
+          else
+            tag="${PLZ_TAG}"
+          fi
+          if [[ -z "${tag}" ]]; then
+            echo "Could not resolve a version tag to publish" >&2
+            exit 1
+          fi
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
       - name: Checkout tag
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ steps.resolve.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Verify tag, Cargo.toml, and CHANGELOG
         id: verify
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ steps.resolve.outputs.tag }}
         run: bash scripts/release/verify.sh "$TAG" >>"$GITHUB_OUTPUT"
 
-  # Build every target before creating a Release. Any failure skips create-release.
   build:
-    needs: prepare
+    needs: [prepare]
     name: ${{ matrix.targets.alias }}
     runs-on: ${{ matrix.targets.os }}
     timeout-minutes: 45
     permissions:
       contents: read
-
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +169,6 @@ jobs:
           - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
           - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
           - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
-
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -100,9 +203,12 @@ jobs:
           path: ${{ steps.build.outputs.zip }}
           if-no-files-found: error
 
-  create-release:
+  # Single publish job: all artifacts, one release create-or-reuse, then
+  # upload, then undraft. No per-target upload jobs (those ran without a
+  # checkout or --repo and failed: "fatal: not a git repository").
+  publish:
     needs: [prepare, build]
-    name: create-release
+    name: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -115,50 +221,57 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Create GitHub Release from CHANGELOG
-        uses: taiki-e/create-gh-release-action@c5baa0b5dc700cf06439d87935e130220a6882d9 # v1.9.3
-        with:
-          changelog: CHANGELOG.md
-          allow-missing-changelog: false
-          branch: main
-          title: $tag
-          ref: refs/tags/${{ needs.prepare.outputs.tag }}
-          token: ${{ github.token }}
-
-  upload-assets:
-    needs: [prepare, build, create-release]
-    name: upload-${{ matrix.targets.alias }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-
-    strategy:
-      fail-fast: false
-      matrix:
-        targets:
-          - { alias: aarch64-apple-darwin }
-          - { alias: x86_64-apple-darwin }
-          - { alias: x86_64-unknown-linux-gnu }
-          - { alias: x86_64-unknown-linux-musl }
-          - { alias: x86_64-pc-windows-msvc }
-
-    steps:
-      - name: Download archive artifact
+      - name: Download all archives
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          pattern: cnblogs-${{ needs.prepare.outputs.version }}-*
           path: dist
+          merge-multiple: true
 
-      - name: Upload asset to GitHub Release
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          set -- dist/*.zip
-          if [[ ! -f "$1" ]]; then
-            echo "No zip archive found under dist/" >&2
+
+          shopt -s nullglob
+          zips=(dist/*.zip)
+          if [[ ${#zips[@]} -ne 5 ]]; then
+            printf 'Expected 5 zip archives under dist/, found %s:\n' "${#zips[@]}" >&2
+            find dist -type f -print >&2 || true
             exit 1
           fi
-          gh release upload "${TAG}" "$@" --clobber
+
+          version="${TAG#v}"
+          notes="$(mktemp)"
+          awk -v ver="${version}" '
+            $0 ~ "^## \\[" ver "\\]" { p=1; next }
+            p && /^## \[/ { exit }
+            p && /^\[[Uu]nreleased\]:/ { exit }
+            p && /^\[[0-9]/ { exit }
+            p { print }
+          ' CHANGELOG.md >"${notes}"
+          if [[ ! -s "${notes}" ]]; then
+            echo "CHANGELOG.md has no extractable body for ${version}" >&2
+            exit 1
+          fi
+
+          if gh release view "${TAG}" --repo "${GH_REPO}" >/dev/null 2>&1; then
+            echo "Reusing existing GitHub Release ${TAG} (will not delete it)"
+          else
+            gh release create "${TAG}" \
+              --repo "${GH_REPO}" \
+              --draft \
+              --title "${TAG}" \
+              --notes-file "${notes}" \
+              --verify-tag
+          fi
+
+          gh release upload "${TAG}" "${zips[@]}" --repo "${GH_REPO}" --clobber
+
+          draft="$(gh release view "${TAG}" --repo "${GH_REPO}" --json isDraft --jq .isDraft)"
+          if [[ "${draft}" == "true" ]]; then
+            gh release edit "${TAG}" --repo "${GH_REPO}" --draft=false
+          fi

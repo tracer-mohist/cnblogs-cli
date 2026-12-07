@@ -1,7 +1,4 @@
-# Prefer GitHub's documented same-repo reusable-workflow form that actionlint
-# can validate (`./.github/workflows/...`). The newer `$/` self-repository
-# syntax is not accepted by actionlint 1.7.12 yet (rhysd/actionlint#711).
-rules:
-  self-repository:
-    ignore:
-      - release-plz.yml:87
+# No rule overrides. The previous self-repository ignore covered the
+# workflow_call from release-plz.yml into release.yml; those files are now
+# one workflow, so actionlint can validate the graph directly.
+rules: {}
