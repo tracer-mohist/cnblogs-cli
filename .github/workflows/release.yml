@@ -155,6 +155,10 @@ jobs:
 
   build:
     needs: [prepare]
+    # Ancestor release-plz-release is skipped on dispatch / tag push.
+    # Without an explicit status check, the default success() gate skips
+    # this job even when prepare succeeded.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     name: ${{ matrix.targets.alias }}
     runs-on: ${{ matrix.targets.os }}
     timeout-minutes: 45
@@ -208,6 +212,7 @@ jobs:
   # checkout or --repo and failed: "fatal: not a git repository").
   publish:
     needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' }}
     name: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
