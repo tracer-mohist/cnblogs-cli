@@ -22,7 +22,7 @@ impl Context {
         let cache = Cache::from_bytes(&buf).unwrap_or_default();
         let terminal = Terminal::new();
         let (token, _) = resolve_openapi_token(&cache);
-        let client = ApiClient::new(token.as_deref())?;
+        let client = build_openapi_client(token.as_deref())?;
 
         Ok(Self {
             terminal,
@@ -56,7 +56,14 @@ impl Context {
     /// Rebuild the `OpenAPI` client from the current effective token resolution.
     pub(crate) fn refresh_openapi_client(&mut self) -> Result<()> {
         let (token, _) = resolve_openapi_token(&self.cache);
-        self.client = ApiClient::new(token.as_deref())?;
+        self.client = build_openapi_client(token.as_deref())?;
         Ok(())
     }
+}
+
+fn build_openapi_client(token: Option<&str>) -> Result<ApiClient> {
+    ApiClient::builder()
+        .token(token)
+        .https_only(crate::shared::urls::https_only())
+        .build()
 }

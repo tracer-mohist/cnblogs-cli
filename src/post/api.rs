@@ -4,19 +4,19 @@ use serde_json::Value;
 use super::model::{CreateCommentBody, PostComment, PostInfo};
 use crate::shared::error::{Error, Result};
 use crate::shared::http::ApiClient;
-use crate::shared::urls::{BLOG_POST_PREFIX, POST_PREFIX};
+use crate::shared::urls;
 
 pub(crate) async fn list_someone_post(
     c: &ApiClient,
     blog_app: &str,
     params: impl Serialize + Send + Sync,
 ) -> Result<Vec<PostInfo>> {
-    let url = format!("{POST_PREFIX}/{blog_app}/posts");
+    let url = format!("{}/{blog_app}/posts", urls::post_prefix());
     c.get(url).query(&params).json_body().await
 }
 
 pub(crate) async fn show_post_body(c: &ApiClient, id: u64) -> Result<String> {
-    let url = format!("{BLOG_POST_PREFIX}/{id}/body");
+    let url = format!("{}/{id}/body", urls::blog_post_prefix());
     let text = c.get(url).text().await?;
     // API returns a JSON-encoded HTML string.
     serde_json::from_str(&text).map_err(|err| Error::Decode(err.to_string()))
@@ -37,7 +37,10 @@ pub(crate) async fn list_comments(
 
 /// Absolute `OpenAPI` comments URL (also used for dry-run `target`).
 pub(crate) fn comments_url(blog_app: &str, post_id: u64) -> String {
-    format!("{POST_PREFIX}/{blog_app}/posts/{post_id}/comments")
+    format!(
+        "{}/{blog_app}/posts/{post_id}/comments",
+        urls::post_prefix()
+    )
 }
 
 /// Create a post comment. Returns the new comment id when the API body includes one.

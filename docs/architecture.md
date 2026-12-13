@@ -55,6 +55,13 @@ Two independent secrets (do not interchange):
 | OpenAPI PAT | `CNBLOGS_TOKEN` | `token` |
 | MetaWeblog | `CNBLOGS_METAWEBLOG_TOKEN` | `metaweblog_token` (optional) |
 | Blog app | `CNBLOGS_BLOG_APP` (fallback) | `blog_app` (preferred when non-empty) |
+| OpenAPI base URL | `CNBLOGS_OPENAPI_BASE_URL` (optional; default `https://api.cnblogs.com/api`) | — |
+| MetaWeblog base URL | `CNBLOGS_METAWEBLOG_BASE_URL` (optional; default `https://rpc.cnblogs.com/metaweblog`) | — |
+
+Optional base URL overrides strip a trailing `/` and are intended for
+deterministic loopback integration tests. Dry-run `target` values use the same
+resolved bases. When either override is `http://…`, the HTTP client allows
+cleartext so fixtures can bind `127.0.0.1:0` without TLS.
 
 - File/dir modes on Unix: `0600` / `0700` when creating or rewriting.
 - `user status` refreshes profile fields and **must not** clear stored secrets.

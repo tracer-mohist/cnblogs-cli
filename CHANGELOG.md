@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stdin (front matter still supported).
 - `ing create` / `ing replay` / `ing delete` support `--dry-run` (no network;
   secrets redacted). `ing delete` requires `--yes` unless dry-run.
+- Deterministic loopback HTTP/XML-RPC integration tests for the `cnblogs`
+  binary; `CNBLOGS_OPENAPI_BASE_URL` / `CNBLOGS_METAWEBLOG_BASE_URL` override
+  API bases (trailing slash stripped) for fixtures without live network.
 
 ### Fixed
 
