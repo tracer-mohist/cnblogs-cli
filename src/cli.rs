@@ -7,6 +7,7 @@ use crate::image::command::ImageCommand;
 use crate::ing::command::IngAction;
 use crate::news::command::NewsCommand;
 use crate::post::command::PostCommand;
+use crate::tag::command::TagCommand;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -34,6 +35,7 @@ pub(crate) enum Commands {
     },
     Post(PostCommand),
     Category(CategoryCommand),
+    Tag(TagCommand),
     Image(ImageCommand),
     News(NewsCommand),
     Fav(FaverateCommand),

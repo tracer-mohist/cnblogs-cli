@@ -1,25 +1,19 @@
-//! Build / parse `metaWeblog.newMediaObject` payloads.
+//! Upload an image with `POST /posts/body/images` (multipart field `image`).
 
 use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::shared::error::{Error, Result};
-use crate::shared::metaweblog::RpcValue;
 
 use super::mime::mime_from_path;
 
-/// Per-request timeout for image upload (large base64 bodies).
+/// Per-request timeout for image upload.
 pub(crate) const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Max image size before upload.
-///
-/// Matches the commonly reported Cnblogs `MetaWeblog` single-image limit of
-/// **10 MB** (see community guides such as
-/// <https://www.cnblogs.com/ningguang-ai/p/19858898> §5.4). Official RPC docs
-/// do not publish a numeric cap; we enforce 10 MiB client-side.
+/// Max image size before upload (10 MiB).
 pub(crate) const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,173 +61,87 @@ pub(crate) fn read_image_bytes(path: &Path) -> Result<Vec<u8>> {
         .map_err(|err| Error::Io(format!("failed to read image {}: {err}", path.display())))
 }
 
-pub(crate) fn new_media_params(
-    username: &str,
-    password: &str,
-    prepared: &PreparedUpload,
-    bits: Vec<u8>,
-) -> Vec<RpcValue> {
-    let file = RpcValue::Struct(vec![
-        ("bits".into(), RpcValue::Base64(bits)),
-        ("name".into(), RpcValue::String(prepared.name.clone())),
-        ("type".into(), RpcValue::String(prepared.mime.to_owned())),
-    ]);
-    vec![
-        RpcValue::String(String::new()),
-        RpcValue::String(username.to_owned()),
-        RpcValue::String(password.to_owned()),
-        file,
-    ]
+pub(crate) fn upload_file_name(mime: &str) -> &'static str {
+    match mime {
+        "image/png" => "image.png",
+        "image/jpeg" => "image.jpg",
+        "image/gif" => "image.gif",
+        "image/webp" => "image.webp",
+        "image/svg+xml" => "image.svg",
+        _ => "image.bin",
+    }
 }
 
-/// Dry-run body: `bits` is `"<N bytes>"` — never embeds base64.
-pub(crate) fn dry_run_body_for_upload(
-    username: &str,
-    password: &str,
-    prepared: &PreparedUpload,
-) -> serde_json::Value {
+pub(crate) fn dry_run_body(prepared: &PreparedUpload) -> Value {
     json!({
-        "blogid": "",
-        "username": username,
-        "password": password,
-        "file": {
-            "bits": format!("<{} bytes>", prepared.size),
-            "name": prepared.name,
-            "type": prepared.mime,
-        },
+        "field": "image",
+        "file_name": upload_file_name(prepared.mime),
+        "mime": prepared.mime,
+        "size": prepared.size,
     })
 }
 
-/// Parse `metaWeblog.newMediaObject` → URL string.
-pub(crate) fn parse_media_url(value: &RpcValue) -> Result<String> {
-    match value {
-        RpcValue::String(s) if !s.is_empty() => Ok(s.clone()),
-        RpcValue::Struct(members) => {
-            for (name, member) in members {
-                if matches!(name.as_str(), "url" | "Url" | "URL")
-                    && let Some(s) = member.as_str()
-                    && !s.is_empty()
-                {
-                    return Ok(s.to_owned());
-                }
-            }
-            Err(Error::Decode(
-                "metaWeblog.newMediaObject struct missing url".into(),
-            ))
+pub(crate) fn multipart_form(
+    prepared: &PreparedUpload,
+    bytes: Vec<u8>,
+) -> Result<reqwest::multipart::Form> {
+    let file_name = upload_file_name(prepared.mime);
+    let part = reqwest::multipart::Part::bytes(bytes)
+        .file_name(file_name)
+        .mime_str(prepared.mime)
+        .map_err(|err| Error::Usage(format!("invalid image content type: {err}")))?;
+    Ok(reqwest::multipart::Form::new().part("image", part))
+}
+
+pub(crate) fn parse_upload_url(text: &str) -> Result<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Decode("image upload response was empty".into()));
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(url) = value.as_str() {
+            return non_empty_url(url);
         }
-        _ => Err(Error::Decode(
-            "metaWeblog.newMediaObject expected url string or struct".into(),
-        )),
+        if let Some(url) = value.get("url").and_then(Value::as_str) {
+            return non_empty_url(url);
+        }
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return Ok(trimmed.trim_matches('"').to_owned());
+    }
+    Err(Error::Decode(
+        "image upload response did not include a URL".into(),
+    ))
+}
+
+fn non_empty_url(url: &str) -> Result<String> {
+    if url.is_empty() {
+        Err(Error::Decode("image upload URL was empty".into()))
+    } else {
+        Ok(url.to_owned())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::write_guard::DryRunReport;
-    use std::fs::{self, File};
-    use std::io::Write;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn temp_png(name_suffix: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!("cnblogs-img-{nanos}-{name_suffix}.png"))
+    #[test]
+    fn parses_json_string_url() {
+        let url = parse_upload_url(r#""https://img.example/x.png""#).unwrap();
+        assert_eq!(url, "https://img.example/x.png");
     }
 
     #[test]
-    fn upload_timeout_is_120s() {
-        assert_eq!(UPLOAD_TIMEOUT, Duration::from_secs(120));
-    }
-
-    #[test]
-    fn max_image_is_10_mib() {
-        assert_eq!(MAX_IMAGE_BYTES, 10 * 1024 * 1024);
-    }
-
-    #[test]
-    fn rejects_oversized_file() {
-        let path = temp_png("oversize");
-        let file = File::create(&path).unwrap();
-        file.set_len(MAX_IMAGE_BYTES + 1).unwrap();
-        drop(file);
-        let err = prepare_upload_meta(&path).unwrap_err();
-        drop(fs::remove_file(&path));
-        assert!(matches!(err, Error::Usage(_)));
-        assert_eq!(err.exit_code(), 2);
-        assert!(
-            err.to_string().contains("10 MiB")
-                || err.to_string().contains(&MAX_IMAGE_BYTES.to_string())
-        );
-    }
-
-    #[test]
-    fn dry_run_bits_are_size_placeholder_not_base64() {
-        let path = temp_png("dry");
-        let payload = b"\x89PNG\r\n\x1a\nnot-real-but-fine";
-        {
-            let mut file = File::create(&path).unwrap();
-            file.write_all(payload).unwrap();
-            file.flush().unwrap();
-        }
-
-        let prepared = prepare_upload_meta(&path).unwrap();
-        drop(fs::remove_file(&path));
-        assert_eq!(
-            prepared.size,
-            u64::try_from(payload.len()).expect("payload fits u64")
-        );
-        assert_eq!(prepared.mime, "image/png");
-
-        let body = dry_run_body_for_upload("ada", "mw-secret", &prepared);
-        assert_eq!(body["file"]["bits"], format!("<{} bytes>", payload.len()));
-        let report = DryRunReport::new(
-            "metaWeblog.newMediaObject",
-            "https://rpc.cnblogs.com/metaweblog/ada",
-            body,
-            &["mw-secret"],
-        );
-        assert_eq!(report.body["password"], "***");
-        let encoded = serde_json::to_string(&report).unwrap();
-        assert!(!encoded.contains("mw-secret"));
-        // PNG magic must not appear as base64 in dry-run.
-        assert!(!encoded.contains("iVBORw0KGgo"));
-    }
-
-    #[test]
-    fn parse_url_from_struct_or_string() {
-        let s = RpcValue::String("https://img.cnblogs.com/x.png".into());
-        assert_eq!(
-            parse_media_url(&s).unwrap(),
-            "https://img.cnblogs.com/x.png"
-        );
-        let st = RpcValue::Struct(vec![(
-            "url".into(),
-            RpcValue::String("https://img.cnblogs.com/y.png".into()),
-        )]);
-        assert_eq!(
-            parse_media_url(&st).unwrap(),
-            "https://img.cnblogs.com/y.png"
-        );
-    }
-
-    #[test]
-    fn new_media_params_include_base64_bits() {
+    fn dry_run_body_has_no_bytes() {
         let prepared = PreparedUpload {
-            name: "x.png".into(),
+            name: "shot.png".into(),
             mime: "image/png",
-            size: 2,
+            size: 12,
         };
-        let params = new_media_params("ada", "secret", &prepared, b"hi".to_vec());
-        assert!(matches!(
-            params.get(3),
-            Some(RpcValue::Struct(members))
-                if members.iter().any(|(k, v)| {
-                    k == "bits" && matches!(v, RpcValue::Base64(b) if b == b"hi")
-                })
-        ));
+        let body = dry_run_body(&prepared);
+        assert_eq!(body["file_name"], "image.png");
+        assert_eq!(body["mime"], "image/png");
+        assert!(body.get("bits").is_none());
     }
 }

@@ -45,6 +45,12 @@ impl ApiClient {
         }
     }
 
+    pub(crate) fn put(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
+        ApiRequestBuilder {
+            builder: self.client.request(Method::PUT, url.as_ref()),
+        }
+    }
+
     pub(crate) fn delete(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
         ApiRequestBuilder {
             builder: self.client.request(Method::DELETE, url.as_ref()),
@@ -133,7 +139,7 @@ impl ApiRequestBuilder {
         self
     }
 
-    /// Set a request header (e.g. `Content-Type` for XML-RPC).
+    /// Set a request header.
     pub(crate) fn header(mut self, name: &str, value: &str) -> Result<Self> {
         let header_value = HeaderValue::from_str(value)
             .map_err(|err| Error::Usage(format!("invalid header value for {name}: {err}")))?;
@@ -141,9 +147,15 @@ impl ApiRequestBuilder {
         Ok(self)
     }
 
-    /// Set a raw request body (e.g. XML-RPC envelope).
+    /// Set a raw request body.
     pub(crate) fn body(mut self, body: impl Into<reqwest::Body>) -> Self {
         self.builder = self.builder.body(body);
+        self
+    }
+
+    /// Send `multipart/form-data` (image upload).
+    pub(crate) fn multipart(mut self, form: reqwest::multipart::Form) -> Self {
+        self.builder = self.builder.multipart(form);
         self
     }
 
@@ -186,10 +198,8 @@ fn map_reqwest_error(err: reqwest::Error) -> Error {
     if err.is_decode() {
         return Error::Decode(err.to_string());
     }
-    Error::Api {
-        message: err.to_string(),
-        status: None,
-    }
+    // Timeouts, connect failures, and other transport errors are network I/O (exit 6).
+    Error::Io(err.to_string())
 }
 
 async fn ensure_success(resp: Response) -> Result<Response> {
@@ -237,6 +247,7 @@ fn status_text(status: StatusCode, code: u16) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -362,15 +373,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timeout_maps_to_api_without_status() {
+    async fn timeout_maps_to_io() {
         let base = spawn_http_server("HTTP/1.1 200 OK", "{}", Some(Duration::from_secs(5))).await;
         let client = test_client(Duration::from_millis(80));
         let err = client.get(base).status().await.unwrap_err();
-        // Transport/timeout failures have no HTTP status (reqwest phrasing varies).
         assert!(
-            matches!(err, Error::Api { status: None, .. }),
-            "expected Api without status (timeout), got {err:?}"
+            matches!(err, Error::Io(_)),
+            "expected Io (timeout), got {err:?}"
         );
+        assert_eq!(err.exit_code(), 6);
     }
 
     #[tokio::test]
@@ -385,7 +396,51 @@ mod tests {
             .status()
             .await
             .unwrap_err();
-        assert!(matches!(err, Error::Api { status: None, .. }));
+        assert!(matches!(err, Error::Io(_)));
+    }
+
+    #[tokio::test]
+    async fn token_client_sends_bearer_and_authorization_type() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let captured = Arc::new(Mutex::new(String::new()));
+        let slot = Arc::clone(&captured);
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0_u8; 4096];
+            let n = stream.read(&mut buf).await.unwrap_or(0);
+            *slot.lock().unwrap() = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let body = "{}";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(response.as_bytes()).await);
+            drop(stream.shutdown().await);
+        });
+
+        let client = ApiClient::builder()
+            .token(Some("pat-secret"))
+            .https_only(false)
+            .request_timeout(Duration::from_secs(2))
+            .connect_timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        let sample: serde_json::Value = client
+            .get(format!("http://{addr}/probe"))
+            .json_body()
+            .await
+            .unwrap();
+        assert!(sample.is_object());
+        let raw = captured.lock().unwrap().to_ascii_lowercase();
+        assert!(
+            raw.contains("authorization: bearer pat-secret"),
+            "missing bearer header in {raw}"
+        );
+        assert!(
+            raw.contains("authorization-type: pat"),
+            "missing Authorization-Type in {raw}"
+        );
     }
 
     #[test]

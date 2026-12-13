@@ -1,42 +1,189 @@
 pub(crate) mod command;
 pub(crate) mod model;
-pub(crate) mod parse;
 
 use owo_colors::OwoColorize;
+use serde_json::json;
 
-use crate::shared::config::{
-    require_blog_app, require_metaweblog_token, resolve_metaweblog_username,
-};
+use crate::shared::config::require_openapi_token;
 use crate::shared::context::Context;
-use crate::shared::error::Result;
-use crate::shared::metaweblog::MetaWeblogClient;
-use crate::shared::write_guard::emit_dry_run;
+use crate::shared::error::{Error, Result};
+use crate::shared::json_out::DeletedBody;
+use crate::shared::urls;
+use crate::shared::write_guard::{emit_dry_run, require_yes};
 
-use self::command::{CategoryAction, CategoryCommand, CreateArgs, ListArgs};
-use self::model::CreateCategoryJson;
-use self::parse::{
-    dry_run_body_for_create, get_categories_params, new_category_params, parse_categories,
-    parse_new_category_id,
+use self::command::{
+    CategoryAction, CategoryCommand, CreateArgs, DeleteArgs, ListArgs, UpdateArgs,
 };
+use self::model::{
+    Category, CategoryCreateBody, CreateCategoryJson, SiteCategory, dry_run_update_body,
+    optional_created_id, parse_category_list, parse_site_categories,
+};
+
+const BLOG_CATEGORIES_PATH: &str = "v2/blog-category-types/1/categories";
 
 pub(crate) async fn endpoint(cmd: CategoryCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         CategoryAction::List(arg) => handle_list(arg, ctx).await,
         CategoryAction::Create(arg) => handle_create(arg, ctx).await,
+        CategoryAction::Update(arg) => handle_update(arg, ctx).await,
+        CategoryAction::Delete(arg) => handle_delete(arg, ctx).await,
     }
 }
 
-async fn handle_list(_arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    let blog_app = require_blog_app(&ctx.cache)?;
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let params = get_categories_params(&username, &password);
+async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
+    require_openapi_token(&ctx.cache)?;
+    if arg.site {
+        let text = ctx
+            .client
+            .get(urls::write_url("category/site"))
+            .text()
+            .await?;
+        let categories = parse_site_categories(&text)?;
+        return write_site_list(ctx, &categories);
+    }
+    let categories = fetch_blog_categories(ctx).await?;
+    write_blog_list(ctx, &categories)
+}
 
-    let value = MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "metaWeblog.getCategories", &params, None)
+async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
+    let body = CategoryCreateBody {
+        title: arg.title.clone(),
+        visible: !arg.hidden,
+        description: arg.description.clone().unwrap_or_default(),
+    };
+    let target = urls::write_url("category/blog/1");
+    if arg.dry_run {
+        return emit_dry_run(
+            &mut ctx.terminal,
+            ctx.json,
+            "POST",
+            &target,
+            serde_json::to_value(&body)?,
+            &[],
+        );
+    }
+    require_openapi_token(&ctx.cache)?;
+    let text = ctx.client.post(&target).json(&body).text().await?;
+    let created = CreateCategoryJson {
+        category_id: optional_created_id(&text),
+        title: body.title,
+        visible: body.visible,
+        description: body.description,
+    };
+    if ctx.json {
+        ctx.terminal.write_json(&created)
+    } else {
+        let id = match created.category_id {
+            Some(n) => format!(" ({n})"),
+            None => String::new(),
+        };
+        ctx.terminal.writeln(format!(
+            "category {title}{id}",
+            title = created.title.bright_green(),
+        ))
+    }
+}
+
+async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
+    if !arg.has_change() {
+        return Err(Error::Usage(
+            "category update requires at least one of --title, --description, --visible, --order"
+                .into(),
+        ));
+    }
+    let category_id = i64::try_from(arg.id).map_err(|_err| {
+        Error::Usage(format!(
+            "category id {} does not fit in a JSON number",
+            arg.id
+        ))
+    })?;
+    let target = urls::write_url(&format!("category/blog/{category_id}"));
+    if arg.dry_run {
+        let body = dry_run_update_body(
+            category_id,
+            arg.title.as_deref(),
+            arg.description.as_deref(),
+            arg.visible,
+            arg.order,
+        );
+        return emit_dry_run(&mut ctx.terminal, ctx.json, "PUT", &target, body, &[]);
+    }
+
+    require_openapi_token(&ctx.cache)?;
+    let categories = fetch_blog_categories(ctx).await?;
+    let current = categories
+        .into_iter()
+        .find(|cat| cat.category_id == category_id)
+        .ok_or_else(|| Error::NotFound(format!("category {category_id} not found")))?;
+    let merged = merge_category(current, &arg);
+    let payload = merged.to_update_body();
+    ctx.client.put(&target).json(&payload).status().await?;
+    if ctx.json {
+        ctx.terminal.write_json(&merged)
+    } else {
+        ctx.terminal.writeln(format!(
+            "category {title} ({id})",
+            title = merged.title.bright_green(),
+            id = merged.category_id.to_string().bright_cyan()
+        ))
+    }
+}
+
+async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
+    if arg.dry_run {
+        let target = urls::write_url(&format!("category/blog/{}", arg.id));
+        return emit_dry_run(
+            &mut ctx.terminal,
+            ctx.json,
+            "DELETE",
+            &target,
+            json!({ "id": arg.id }),
+            &[],
+        );
+    }
+    require_yes(arg.yes)?;
+    require_openapi_token(&ctx.cache)?;
+    let target = urls::write_url(&format!("category/blog/{}", arg.id));
+    ctx.client.delete(&target).status().await?;
+    if ctx.json {
+        ctx.terminal.write_json(&DeletedBody {
+            id: arg.id,
+            deleted: true,
+        })
+    } else {
+        ctx.terminal.writeln(format!(
+            "deleted category {}",
+            arg.id.to_string().bright_green()
+        ))
+    }
+}
+
+pub(crate) async fn fetch_blog_categories(ctx: &Context) -> Result<Vec<Category>> {
+    let text = ctx
+        .client
+        .get(urls::write_url(BLOG_CATEGORIES_PATH))
+        .text()
         .await?;
-    let categories = parse_categories(&value)?;
+    parse_category_list(&text)
+}
 
+fn merge_category(mut current: Category, arg: &UpdateArgs) -> Category {
+    if let Some(title) = &arg.title {
+        current.title.clone_from(title);
+    }
+    if let Some(description) = &arg.description {
+        current.description.clone_from(description);
+    }
+    if let Some(visible) = arg.visible {
+        current.visible = visible;
+    }
+    if let Some(order) = arg.order {
+        current.order = order;
+    }
+    current
+}
+
+fn write_blog_list(ctx: &mut Context, categories: &[Category]) -> Result<()> {
     if ctx.json {
         return ctx.terminal.write_json(&categories);
     }
@@ -45,164 +192,38 @@ async fn handle_list(_arg: ListArgs, ctx: &mut Context) -> Result<()> {
         return Ok(());
     }
     for cat in categories {
-        let title = cat.title;
-        let mut line = if let Some(id) = cat.id {
-            format!("{title} ({id})")
-        } else {
-            title.clone()
-        };
-        if let Some(desc) = cat.description
-            && !desc.is_empty()
-            && desc != title
-        {
-            line = format!("{line} — {desc}");
+        let mut line = format!("{} ({})", cat.title, cat.category_id);
+        if !cat.description.is_empty() && cat.description != cat.title {
+            line = format!("{line} - {}", cat.description);
+        }
+        if !cat.visible {
+            line.push_str(" [hidden]");
         }
         ctx.terminal.writeln(line)?;
     }
     Ok(())
 }
 
-async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
-    let blog_app = require_blog_app(&ctx.cache)?;
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let target = MetaWeblogClient::endpoint(&blog_app);
-    let params = new_category_params(&username, &password, &arg.name);
-
-    if arg.dry_run {
-        return emit_dry_run(
-            &mut ctx.terminal,
-            ctx.json,
-            "wp.newCategory",
-            &target,
-            dry_run_body_for_create(&username, &password, &arg.name),
-            &[&password],
-        );
-    }
-
-    let value = MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "wp.newCategory", &params, None)
-        .await?;
-    let id = parse_new_category_id(&value)?;
-
+fn write_site_list(ctx: &mut Context, categories: &[SiteCategory]) -> Result<()> {
     if ctx.json {
-        ctx.terminal.write_json(&CreateCategoryJson {
-            id,
-            title: arg.name,
-        })
-    } else {
-        ctx.terminal.writeln(format!(
-            "category {title} ({id})",
-            title = arg.name.bright_green(),
-            id = id.to_string().bright_cyan()
-        ))
+        return ctx.terminal.write_json(&categories);
     }
+    if categories.is_empty() {
+        ctx.terminal.writeln("(no site categories)")?;
+        return Ok(());
+    }
+    for cat in categories {
+        write_site_human(ctx, cat, 0)?;
+    }
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shared::http::ApiClient;
-    use crate::shared::metaweblog::RpcValue;
-    use crate::shared::write_guard::DryRunReport;
-    use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    async fn spawn_xml_server(body: &'static str) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buf = [0_u8; 8192];
-            let mut total = Vec::new();
-            loop {
-                if total.windows(4).any(|w| w == b"\r\n\r\n") {
-                    break;
-                }
-                let n = match stream.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                total.extend_from_slice(&buf[..n]);
-            }
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            drop(stream.write_all(response.as_bytes()).await);
-            drop(stream.shutdown().await);
-        });
-        format!("http://{addr}")
+fn write_site_human(ctx: &mut Context, cat: &SiteCategory, depth: usize) -> Result<()> {
+    let indent = "  ".repeat(depth);
+    ctx.terminal
+        .writeln(format!("{indent}{} ({})", cat.title, cat.id))?;
+    for child in &cat.children {
+        write_site_human(ctx, child, depth.saturating_add(1))?;
     }
-
-    fn test_client() -> ApiClient {
-        ApiClient::builder()
-            .https_only(false)
-            .request_timeout(Duration::from_secs(2))
-            .connect_timeout(Duration::from_secs(2))
-            .build()
-            .unwrap()
-    }
-
-    #[tokio::test]
-    async fn mock_get_categories_filters_markdown() {
-        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><array><data><value><struct><member><name>title</name><value><string>[Markdown]</string></value></member><member><name>categoryid</name><value><string>-5</string></value></member><member><name>description</name><value><string>[Markdown]</string></value></member></struct></value><value><struct><member><name>title</name><value><string>Rust</string></value></member><member><name>categoryid</name><value><string>7</string></value></member><member><name>description</name><value><string>rust posts</string></value></member></struct></value></data></array></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server(body).await;
-        let client = test_client();
-        let params = get_categories_params("ada", "secret");
-        let value = MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "metaWeblog.getCategories",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-        let list = parse_categories(&value).unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].title, "Rust");
-        assert_eq!(list[0].id, Some(7));
-        assert_eq!(list[0].description.as_deref(), Some("rust posts"));
-    }
-
-    #[tokio::test]
-    async fn mock_new_category_returns_id() {
-        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><i4>1536823</i4></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server(body).await;
-        let client = test_client();
-        let params = new_category_params("ada", "secret", "Rust");
-        assert!(matches!(
-            params.get(3),
-            Some(RpcValue::Struct(members)) if members.iter().any(|(k, v)| {
-                k == "name" && matches!(v, RpcValue::String(s) if s == "Rust")
-            })
-        ));
-        let value = MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "wp.newCategory",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-        assert_eq!(parse_new_category_id(&value).unwrap(), 1_536_823);
-    }
-
-    #[test]
-    fn dry_run_create_redacts_password() {
-        let body = dry_run_body_for_create("ada", "mw-secret", "Rust");
-        let report = DryRunReport::new(
-            "wp.newCategory",
-            "https://rpc.cnblogs.com/metaweblog/ada",
-            body,
-            &["mw-secret"],
-        );
-        assert_eq!(report.body["password"], "***");
-        assert_eq!(report.body["category"]["name"], "Rust");
-        let encoded = serde_json::to_string(&report).unwrap();
-        assert!(!encoded.contains("mw-secret"));
-    }
+    Ok(())
 }

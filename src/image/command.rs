@@ -10,7 +10,7 @@ pub(crate) struct ImageCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ImageAction {
-    /// Upload a local image (`metaWeblog.newMediaObject`).
+    /// Upload a local image (`POST /posts/body/images`).
     Upload(UploadArgs),
 }
 
@@ -19,7 +19,7 @@ pub(crate) struct UploadArgs {
     /// Local image path (png / jpg / jpeg / gif / webp / svg)
     pub(crate) path: PathBuf,
 
-    /// Print the `MetaWeblog` request without sending it
+    /// Print the upload request without sending it
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }

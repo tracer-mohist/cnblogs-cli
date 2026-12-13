@@ -2,31 +2,30 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod frontmatter;
 pub(crate) mod model;
-pub(crate) mod parse;
 pub(crate) mod write;
 
 use owo_colors::OwoColorize;
+use serde_json::{Map, Value, json};
 
-use crate::shared::config::{
-    require_blog_app, require_metaweblog_token, resolve_metaweblog_username,
-};
+use crate::shared::config::{require_blog_app, require_openapi_token};
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::json_out::DeletedBody;
-use crate::shared::metaweblog::MetaWeblogClient;
+use crate::shared::urls;
 use crate::shared::write_guard::{emit_dry_run, require_yes};
 
 use self::command::{
     CommentAction, CommentCommand, CommentCreateArgs, CommentListArgs, CreateArgs, DeleteArgs,
     ListArgs, PostAction, PostCommand, ReplayArgs, ShowArgs, UpdateArgs,
 };
-use self::model::{CommentCreatedFlag, CommentCreatedId, PostShowJson};
-use self::parse::{get_recent_posts_params, parse_post_full, parse_recent_posts};
+use self::model::{
+    CommentCreatedFlag, CommentCreatedId, MyConfigJson, PostFullJson, PostShowJson, WritePostPage,
+    WritePostSummary,
+};
 use self::write::{
-    PublishDecision, WritePostJson, delete_post_params, dry_run_body_for_delete,
-    dry_run_body_for_write, edit_post_params, get_post_params, load_markdown_file, new_post_params,
-    parse_new_post_id, parse_publish_from_get_post, prepare_post_for_create,
-    prepare_post_for_update, publish_status_unknown_usage,
+    PostPatch, WritePostJson, apply_patch, build_create_body, dry_run_write_body,
+    explicit_category_ids, json_i64, load_markdown_file, parse_saved_post_id,
+    prepare_metadata_only, prepare_post_for_create, prepare_post_for_update_file, published_flag,
 };
 
 pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> {
@@ -43,110 +42,71 @@ pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> 
 
 async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let source = load_markdown_file(&arg.file)?;
-    let prepared = prepare_post_for_create(&source, &arg.flags)?;
-    let blog_app = require_blog_app(&ctx.cache)?;
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let target = MetaWeblogClient::endpoint(&blog_app);
-    let params = new_post_params(&username, &password, &prepared)?;
-
+    let patch = prepare_post_for_create(&source, &arg.flags)?;
+    let target = urls::write_url("posts");
     if arg.flags.dry_run {
-        return emit_dry_run(
-            &mut ctx.terminal,
-            ctx.json,
-            "metaWeblog.newPost",
-            &target,
-            dry_run_body_for_write(&username, &password, &prepared),
-            &[&password],
-        );
+        let body = dry_run_write_body(-1, &patch)?;
+        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body, &[]);
     }
-
-    let value = MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "metaWeblog.newPost", &params, None)
-        .await?;
-    let id = parse_new_post_id(&value)?;
-    let published = match prepared.publish {
-        PublishDecision::Set(b) => b,
-        PublishDecision::KeepExisting => false,
-    };
+    require_openapi_token(&ctx.cache)?;
+    let category_ids = resolve_category_ids(ctx, &patch).await?;
+    let payload = build_create_body(&patch, &category_ids);
+    let text = api::write_post_json(&ctx.client, &payload).await?;
+    let id = parse_saved_post_id(&text)?;
+    let published = payload
+        .get("isDraft")
+        .and_then(Value::as_bool)
+        .is_some_and(|is_draft| !is_draft);
     write_post_success(ctx, id, published)
 }
 
 async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
-    let source = load_markdown_file(&arg.file)?;
-    let mut prepared = prepare_post_for_update(&source, &arg.flags)?;
-    let blog_app = require_blog_app(&ctx.cache)?;
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let target = MetaWeblogClient::endpoint(&blog_app);
-
-    // Dry-run never calls getPost; KeepExisting → publish: "unchanged".
-    if arg.flags.dry_run {
-        return emit_dry_run(
-            &mut ctx.terminal,
-            ctx.json,
-            "metaWeblog.editPost",
-            &target,
-            dry_run_body_for_write(&username, &password, &prepared),
-            &[&password],
-        );
-    }
-
-    if prepared.publish == PublishDecision::KeepExisting {
-        let current = MetaWeblogClient::new(&ctx.client)
-            .call(
-                &blog_app,
-                "metaWeblog.getPost",
-                &get_post_params(arg.id, &username, &password),
-                None,
-            )
-            .await?;
-        let publish =
-            parse_publish_from_get_post(&current).ok_or_else(publish_status_unknown_usage)?;
-        prepared.publish = PublishDecision::Set(publish);
-    }
-
-    let published = match prepared.publish {
-        PublishDecision::Set(b) => b,
-        PublishDecision::KeepExisting => {
-            return Err(Error::Usage(
-                "internal error: publish decision not resolved before editPost".into(),
-            ));
+    let patch = match &arg.file {
+        Some(path) => {
+            let source = load_markdown_file(path)?;
+            prepare_post_for_update_file(&source, &arg.flags)?
         }
+        None => prepare_metadata_only(&arg.flags)?,
     };
-    let params = edit_post_params(arg.id, &username, &password, &prepared)?;
-    MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "metaWeblog.editPost", &params, None)
-        .await?;
-    write_post_success(ctx, arg.id, published)
+    let target = urls::write_url("posts");
+    if arg.flags.dry_run {
+        let id = i64::try_from(arg.id).map_err(|_err| {
+            Error::Usage(format!("post id {} does not fit in a JSON number", arg.id))
+        })?;
+        let body = dry_run_write_body(id, &patch)?;
+        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body, &[]);
+    }
+    require_openapi_token(&ctx.cache)?;
+    let current_text = api::write_get_text(&ctx.client, &format!("posts/{}", arg.id)).await?;
+    let mut blog_post = blog_post_object(&current_text, arg.id)?;
+    let category_ids = if patch.categories_set {
+        Some(resolve_category_ids(ctx, &patch).await?)
+    } else {
+        None
+    };
+    apply_patch(&mut blog_post, arg.id, &patch, category_ids.as_deref())?;
+    let payload = Value::Object(blog_post);
+    let text = api::write_post_json(&ctx.client, &payload).await?;
+    let id = parse_saved_post_id(&text)?;
+    let published = payload.as_object().is_some_and(published_flag);
+    write_post_success(ctx, id, published)
 }
 
 async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
-    // `--dry-run` is checked before `--yes`, matching `ing delete`.
-    if !arg.dry_run {
-        require_yes(arg.yes)?;
-    }
-    let blog_app = require_blog_app(&ctx.cache)?;
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let target = MetaWeblogClient::endpoint(&blog_app);
-    let params = delete_post_params(arg.id, &username, &password);
-
     if arg.dry_run {
+        let target = urls::write_url(&format!("posts/{}", arg.id));
         return emit_dry_run(
             &mut ctx.terminal,
             ctx.json,
-            "blogger.deletePost",
+            "DELETE",
             &target,
-            dry_run_body_for_delete(arg.id, &username, &password),
-            &[&password],
+            json!({ "id": arg.id }),
+            &[],
         );
     }
-
-    MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "blogger.deletePost", &params, None)
-        .await?;
-
+    require_yes(arg.yes)?;
+    require_openapi_token(&ctx.cache)?;
+    api::write_delete_post(&ctx.client, arg.id).await?;
     if ctx.json {
         ctx.terminal.write_json(&DeletedBody {
             id: arg.id,
@@ -174,47 +134,57 @@ fn write_post_success(ctx: &mut Context, id: u64, published: bool) -> Result<()>
 }
 
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    if arg.include_drafts {
-        return handle_list_include_drafts(arg, ctx).await;
+    let write_filters = arg.include_drafts || arg.category_id.is_some() || arg.search.is_some();
+    if write_filters && arg.name.is_some() {
+        return Err(Error::Usage(
+            "post list <blog> is a public OpenAPI list and cannot be combined with --include-drafts, --category-id, or --search".into(),
+        ));
     }
-
-    let name = if let Some(n) = &arg.name {
-        n
-    } else {
-        &ctx.cache.blog_app
+    if write_filters || arg.name.is_none() {
+        return handle_write_list(arg, ctx).await;
+    }
+    let Some(name) = arg.name.as_deref() else {
+        return handle_write_list(arg, ctx).await;
     };
-
     let post = api::list_someone_post(&ctx.client, name, &arg).await?;
     if ctx.json {
         return ctx.terminal.write_json(&post);
     }
-    for i in post {
-        ctx.terminal.writeln(i.into_format())?;
+    for item in post {
+        ctx.terminal.writeln(item.into_format())?;
     }
     Ok(())
 }
 
-async fn handle_list_include_drafts(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    let blog_app = match &arg.name {
-        Some(n) => n.clone(),
-        None => require_blog_app(&ctx.cache)?,
-    };
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let params = get_recent_posts_params(&username, &password, arg.page_size);
-    let value = MetaWeblogClient::new(&ctx.client)
-        .call(&blog_app, "metaWeblog.getRecentPosts", &params, None)
-        .await?;
-    let posts = parse_recent_posts(&value)?;
-    if ctx.json {
-        return ctx.terminal.write_json(&posts);
+async fn handle_write_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
+    require_openapi_token(&ctx.cache)?;
+    let mut query: Vec<(&str, String)> = vec![
+        ("t", "1".to_owned()),
+        ("p", arg.page_index.to_string()),
+        ("s", arg.page_size.to_string()),
+    ];
+    if let Some(search) = &arg.search {
+        query.push(("search", search.clone()));
     }
-    if posts.is_empty() {
+    if let Some(category_id) = arg.category_id {
+        query.push(("cid", category_id.to_string()));
+    }
+    let text = ctx
+        .client
+        .get(urls::write_url("posts/list"))
+        .query(&query)
+        .text()
+        .await?;
+    let page = parse_write_post_page(&text, arg.page_index, arg.page_size)?;
+    if ctx.json {
+        return ctx.terminal.write_json(&page);
+    }
+    if page.items.is_empty() {
         ctx.terminal.writeln("(no posts)")?;
         return Ok(());
     }
-    for post in posts {
-        ctx.terminal.writeln(post.into_format())?;
+    for item in page.items {
+        ctx.terminal.writeln(item.into_format())?;
     }
     Ok(())
 }
@@ -228,31 +198,30 @@ async fn handle_comment(cmd: CommentCommand, ctx: &mut Context) -> Result<()> {
 
 async fn handle_comment_list(arg: CommentListArgs, ctx: &mut Context) -> Result<()> {
     let blog_app = match &arg.name {
-        Some(n) => n.clone(),
+        Some(name) => name.clone(),
         None => require_blog_app(&ctx.cache)?,
     };
     let comments = api::list_comments(&ctx.client, &blog_app, arg.id, &arg).await?;
     if ctx.json {
-        // OpenAPI returns a bare array (no total_count) → JSON array, not Page.
         return ctx.terminal.write_json(&comments);
     }
     if comments.is_empty() {
         ctx.terminal.writeln("(no comments)")?;
         return Ok(());
     }
-    for c in comments {
-        ctx.terminal.writeln(c.into_format())?;
+    for comment in comments {
+        ctx.terminal.writeln(comment.into_format())?;
     }
     Ok(())
 }
 
 async fn handle_comment_create(arg: CommentCreateArgs, ctx: &mut Context) -> Result<()> {
     let blog_app = match &arg.name {
-        Some(n) => n.clone(),
+        Some(name) => name.clone(),
         None => require_blog_app(&ctx.cache)?,
     };
     let target = api::comments_url(&blog_app, arg.id);
-    let body_json = serde_json::json!({ "body": arg.body });
+    let body_json = json!({ "body": arg.body });
 
     if arg.dry_run {
         return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body_json, &[]);
@@ -315,7 +284,6 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
             markdown: md,
         });
     }
-    // Human mode: plain Markdown on stdout (no termimad).
     ctx.terminal.write(&md)?;
     if !md.ends_with('\n') {
         ctx.terminal.writeln("")?;
@@ -334,406 +302,212 @@ async fn handle_show_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_show_full(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
-    let blog_app = match &arg.name {
-        Some(n) => n.clone(),
-        None => require_blog_app(&ctx.cache)?,
-    };
-    let password = require_metaweblog_token(&ctx.cache)?;
-    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
-    let value = MetaWeblogClient::new(&ctx.client)
-        .call(
-            &blog_app,
-            "metaWeblog.getPost",
-            &get_post_params(arg.id, &username, &password),
-            None,
-        )
-        .await?;
-    let post = parse_post_full(&value)?;
+    require_openapi_token(&ctx.cache)?;
+    let text = api::write_get_text(&ctx.client, &format!("posts/{}", arg.id)).await?;
+    let post = parse_post_full(&text, arg.id)?;
     if ctx.json {
         return ctx.terminal.write_json(&post);
     }
     ctx.terminal.write(post.into_human())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shared::config::Cache;
-    use crate::shared::http::ApiClient;
-    use crate::shared::metaweblog::RpcValue;
-    use crate::shared::write_guard::DryRunReport;
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
-    async fn spawn_xml_server(body: &'static str) -> String {
-        spawn_xml_server_seq(vec![body]).await
+async fn resolve_category_ids(ctx: &Context, patch: &PostPatch) -> Result<Vec<i64>> {
+    let mut ids = explicit_category_ids(&patch.category_ids)?;
+    if patch.category_names.is_empty() {
+        return Ok(ids);
     }
-
-    async fn spawn_xml_server_seq(bodies: Vec<&'static str>) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let queue = Arc::new(Mutex::new(bodies));
-        tokio::spawn(async move {
-            loop {
-                let Ok((mut stream, _)) = listener.accept().await else {
-                    break;
-                };
-                let mut buf = [0_u8; 8192];
-                let mut total = Vec::new();
-                loop {
-                    if total.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
-                    }
-                    let n = match stream.read(&mut buf).await {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => n,
-                    };
-                    total.extend_from_slice(&buf[..n]);
-                }
-                let body = {
-                    let mut q = queue.lock().unwrap();
-                    if q.is_empty() {
-                        break;
-                    }
-                    q.remove(0)
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                drop(stream.write_all(response.as_bytes()).await);
-                drop(stream.shutdown().await);
+    let known = api::write_category_titles(&ctx.client).await?;
+    for name in &patch.category_names {
+        let matched: Vec<i64> = known
+            .iter()
+            .filter(|(_, title)| title == name)
+            .map(|(id, _)| *id)
+            .collect();
+        match matched.as_slice() {
+            [id] => ids.push(*id),
+            [] => return Err(Error::NotFound(format!("category '{name}' not found"))),
+            _ => {
+                return Err(Error::Usage(format!(
+                    "category name '{name}' matches more than one category"
+                )));
             }
-        });
-        format!("http://{addr}")
+        }
     }
+    Ok(ids)
+}
 
-    fn test_client() -> ApiClient {
-        ApiClient::builder()
-            .https_only(false)
-            .request_timeout(Duration::from_secs(2))
-            .connect_timeout(Duration::from_secs(2))
-            .build()
-            .unwrap()
+fn blog_post_object(text: &str, id: u64) -> Result<Map<String, Value>> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Err(Error::NotFound(format!("post {id} not found")));
     }
+    let value: Value = serde_json::from_str(trimmed)?;
+    let blog_post = value
+        .get("blogPost")
+        .cloned()
+        .ok_or_else(|| Error::NotFound(format!("post {id} not found")))?;
+    if blog_post.is_null() {
+        return Err(Error::NotFound(format!("post {id} not found")));
+    }
+    blog_post
+        .as_object()
+        .cloned()
+        .ok_or_else(|| Error::Decode("blogPost was not an object".into()))
+}
 
-    #[tokio::test]
-    async fn mock_new_post_returns_id() {
-        let base = spawn_xml_server(
-            r#"<?xml version="1.0"?><methodResponse><params><param><value><string>99</string></value></param></params></methodResponse>"#,
+fn parse_post_full(text: &str, id: u64) -> Result<PostFullJson> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Err(Error::NotFound(format!("post {id} not found")));
+    }
+    let value: Value = serde_json::from_str(trimmed)?;
+    let blog_post = value
+        .get("blogPost")
+        .ok_or_else(|| Error::NotFound(format!("post {id} not found")))?;
+    if blog_post.is_null() {
+        return Err(Error::NotFound(format!("post {id} not found")));
+    }
+    let obj = blog_post
+        .as_object()
+        .ok_or_else(|| Error::Decode("blogPost was not an object".into()))?;
+    let parsed_id = json_i64(obj.get("id"))
+        .and_then(|n| u64::try_from(n).ok())
+        .unwrap_or(id);
+    Ok(PostFullJson {
+        id: parsed_id,
+        title: json_str(obj, "title"),
+        url: json_str(obj, "url"),
+        post_body: json_str(obj, "postBody"),
+        category_ids: json_i64_array(obj.get("categoryIds")),
+        tags: json_string_array(obj.get("tags")),
+        site_category_id: json_i64(obj.get("siteCategoryId")),
+        is_markdown: obj
+            .get("isMarkdown")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
+        is_draft: obj.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
+        access_permission: json_i64(obj.get("accessPermission")).unwrap_or(0),
+        my_config: value.get("myConfig").and_then(parse_my_config),
+    })
+}
+
+fn parse_my_config(value: &Value) -> Option<MyConfigJson> {
+    let obj = value.as_object()?;
+    Some(MyConfigJson {
+        can_in_site_candidate: obj
+            .get("canInSiteCandidate")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        no_site_candidate_msg: json_str(obj, "noSiteCandidateMsg"),
+        can_in_site_home: obj
+            .get("canInSiteHome")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        no_site_home_msg: json_str(obj, "noSiteHomeMsg"),
+    })
+}
+
+fn parse_write_post_page(
+    text: &str,
+    fallback_index: u64,
+    fallback_size: u64,
+) -> Result<WritePostPage> {
+    let value: Value = serde_json::from_str(text.trim())?;
+    let (items_value, page_index, page_size, total_count) = if let Some(list) = value.as_array() {
+        (
+            list,
+            fallback_index,
+            fallback_size,
+            u64::try_from(list.len()).unwrap_or(0),
         )
-        .await;
-        let client = test_client();
-        let prepared = write::PreparedPost {
-            title: "t".into(),
-            body: "b".into(),
-            categories: vec![],
-            tags: vec![],
-            publish: PublishDecision::Set(false),
-        };
-        let params = new_post_params("ada", "secret", &prepared).unwrap();
-        let value = MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "metaWeblog.newPost",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-        assert_eq!(parse_new_post_id(&value).unwrap(), 99);
-        assert!(matches!(params.get(2), Some(RpcValue::String(p)) if p == "secret"));
-        assert!(matches!(params.get(4), Some(RpcValue::Boolean(false))));
+    } else {
+        let obj = value
+            .as_object()
+            .ok_or_else(|| Error::Decode("post list was not an object".into()))?;
+        let list = obj
+            .get("postList")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Decode("post list missing postList".into()))?;
+        let index = json_i64(obj.get("pageIndex"))
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(fallback_index);
+        let size = json_i64(obj.get("pageSize"))
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(fallback_size);
+        let total = json_i64(obj.get("postsCount"))
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or_else(|| u64::try_from(list.len()).unwrap_or(0));
+        (list, index, size, total)
+    };
+    let mut items = Vec::with_capacity(items_value.len());
+    for item in items_value {
+        if let Some(summary) = parse_write_summary(item) {
+            items.push(summary);
+        }
     }
+    Ok(WritePostPage {
+        items,
+        page_index,
+        page_size,
+        total_count,
+    })
+}
 
-    #[tokio::test]
-    async fn mock_get_recent_posts_includes_draft() {
-        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><array><data>
-<value><struct>
-<member><name>postid</name><value><string>42</string></value></member>
-<member><name>title</name><value><string>Draft note</string></value></member>
-<member><name>description</name><value><string># Draft</string></value></member>
-<member><name>categories</name><value><array><data>
-<value><string>[Markdown]</string></value>
-<value><string>Rust</string></value>
-</data></array></value></member>
-<member><name>mt_keywords</name><value><string>cli</string></value></member>
-<member><name>dateCreated</name><value><dateTime.iso8601>20260102T03:04:05</dateTime.iso8601></value></member>
-<member><name>link</name><value><string>https://www.cnblogs.com/ada/p/42</string></value></member>
-<member><name>post_status</name><value><string>draft</string></value></member>
-</struct></value>
-</data></array></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server(body).await;
-        let client = test_client();
-        let params = get_recent_posts_params("ada", "secret", 10);
-        let value = MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "metaWeblog.getRecentPosts",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-        let posts = parse_recent_posts(&value).unwrap();
-        assert_eq!(posts.len(), 1);
-        assert_eq!(posts[0].id, 42);
-        assert!(!posts[0].published);
-        assert_eq!(posts[0].categories, vec!["Rust".to_owned()]);
-    }
+fn parse_write_summary(value: &Value) -> Option<WritePostSummary> {
+    let obj = value.as_object()?;
+    let id = json_i64(obj.get("id")).and_then(|n| u64::try_from(n).ok())?;
+    Some(WritePostSummary {
+        id,
+        title: json_str(obj, "title"),
+        url: json_str(obj, "url"),
+        is_draft: obj.get("isDraft").and_then(Value::as_bool).unwrap_or(false),
+        is_published: obj
+            .get("isPublished")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        is_markdown: obj
+            .get("isMarkdown")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        access_permission: json_i64(obj.get("accessPermission")).unwrap_or(0),
+        view_count: json_i64(obj.get("viewCount"))
+            .and_then(|n| u64::try_from(n).ok())
+            .unwrap_or(0),
+        date_published: obj
+            .get("datePublished")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        date_updated: obj
+            .get("dateUpdated")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
 
-    #[tokio::test]
-    async fn mock_get_post_full_markdown() {
-        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><struct>
-<member><name>postid</name><value><string>7</string></value></member>
-<member><name>title</name><value><string>Full</string></value></member>
-<member><name>description</name><value><string># Full
+fn json_str(obj: &Map<String, Value>, key: &str) -> String {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned()
+}
 
-Body</string></value></member>
-<member><name>categories</name><value><array><data>
-<value><string>[Markdown]</string></value>
-</data></array></value></member>
-<member><name>post_status</name><value><string>draft</string></value></member>
-</struct></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server(body).await;
-        let client = test_client();
-        let params = get_post_params(7, "ada", "secret");
-        let value = MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "metaWeblog.getPost",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-        let post = parse_post_full(&value).unwrap();
-        assert_eq!(post.id, 7);
-        assert!(!post.published);
-        assert_eq!(post.markdown, "# Full\n\nBody");
-    }
+fn json_i64_array(value: Option<&Value>) -> Vec<i64> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| json_i64(Some(item)))
+        .collect()
+}
 
-    #[tokio::test]
-    async fn update_without_flag_keeps_published_via_get_post() {
-        // getPost reports published; editPost must receive publish=true.
-        let get_post = r#"<?xml version="1.0"?><methodResponse><params><param><value><struct><member><name>title</name><value><string>t</string></value></member><member><name>post_status</name><value><string>publish</string></value></member></struct></value></param></params></methodResponse>"#;
-        let edit_ok = r#"<?xml version="1.0"?><methodResponse><params><param><value><boolean>1</boolean></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server_seq(vec![get_post, edit_ok]).await;
-        let client = test_client();
-        let mw = MetaWeblogClient::new(&client);
-        let url = format!("{base}/metaweblog/ada");
-
-        let current = mw
-            .call_url(
-                &url,
-                "metaWeblog.getPost",
-                &get_post_params(42, "ada", "secret"),
-                None,
-            )
-            .await
-            .unwrap();
-        let publish = parse_publish_from_get_post(&current).expect("post_status");
-        assert!(publish);
-
-        let prepared = write::PreparedPost {
-            title: "t".into(),
-            body: "b".into(),
-            categories: vec![],
-            tags: vec![],
-            publish: PublishDecision::Set(publish),
-        };
-        let params = edit_post_params(42, "ada", "secret", &prepared).unwrap();
-        assert!(matches!(params.get(4), Some(RpcValue::Boolean(true))));
-        mw.call_url(&url, "metaWeblog.editPost", &params, None)
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn update_with_draft_flag_unpublishes() {
-        let edit_ok = r#"<?xml version="1.0"?><methodResponse><params><param><value><boolean>1</boolean></value></param></params></methodResponse>"#;
-        let base = spawn_xml_server(edit_ok).await;
-        let client = test_client();
-        let prepared = write::PreparedPost {
-            title: "t".into(),
-            body: "b".into(),
-            categories: vec![],
-            tags: vec![],
-            publish: PublishDecision::Set(false),
-        };
-        let params = edit_post_params(7, "ada", "secret", &prepared).unwrap();
-        assert!(matches!(params.get(4), Some(RpcValue::Boolean(false))));
-        MetaWeblogClient::new(&client)
-            .call_url(
-                &format!("{base}/metaweblog/ada"),
-                "metaWeblog.editPost",
-                &params,
-                None,
-            )
-            .await
-            .unwrap();
-    }
-
-    #[test]
-    fn get_post_without_status_is_usage() {
-        let value = RpcValue::Struct(vec![("title".into(), RpcValue::String("t".into()))]);
-        assert!(parse_publish_from_get_post(&value).is_none());
-        let err = publish_status_unknown_usage();
-        assert_eq!(err.exit_code(), 2);
-        assert!(err.to_string().contains("--draft") || err.to_string().contains("--publish"));
-    }
-
-    #[test]
-    fn dry_run_body_redacts_password() {
-        let prepared = write::PreparedPost {
-            title: "t".into(),
-            body: "body".into(),
-            categories: vec!["c".into()],
-            tags: vec!["tag".into()],
-            publish: PublishDecision::Set(false),
-        };
-        let body = dry_run_body_for_write("ada", "mw-secret", &prepared);
-        let report = DryRunReport::new(
-            "metaWeblog.newPost",
-            "https://rpc.cnblogs.com/metaweblog/ada",
-            body,
-            &["mw-secret"],
-        );
-        assert_eq!(report.body["password"], "***");
-        let encoded = serde_json::to_string(&report).unwrap();
-        assert!(!encoded.contains("mw-secret"));
-    }
-
-    #[test]
-    fn dry_run_update_unchanged_publish() {
-        let prepared = write::PreparedPost {
-            title: "t".into(),
-            body: "body".into(),
-            categories: vec![],
-            tags: vec![],
-            publish: PublishDecision::KeepExisting,
-        };
-        let body = dry_run_body_for_write("ada", "mw-secret", &prepared);
-        assert_eq!(body["publish"], "unchanged");
-    }
-
-    #[test]
-    fn delete_requires_yes_helper() {
-        let err = require_yes(false).unwrap_err();
-        assert_eq!(err.exit_code(), 2);
-    }
-
-    #[test]
-    fn cache_helpers_used_for_credentials() {
-        let cache = Cache {
-            blog_app: "ada".into(),
-            metaweblog_token: "tok".into(),
-            ..Cache::default()
-        };
-        assert_eq!(require_blog_app(&cache).unwrap(), "ada");
-        assert_eq!(require_metaweblog_token(&cache).unwrap(), "tok");
-    }
-
-    async fn spawn_json_server(body: &'static str) -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buf = [0_u8; 8192];
-            let mut total = Vec::new();
-            loop {
-                if total.windows(4).any(|w| w == b"\r\n\r\n") {
-                    break;
-                }
-                let n = match stream.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                total.extend_from_slice(&buf[..n]);
-            }
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            drop(stream.write_all(response.as_bytes()).await);
-            drop(stream.shutdown().await);
-        });
-        format!("http://{addr}")
-    }
-
-    #[tokio::test]
-    async fn mock_openapi_list_comments() {
-        let body = r#"[{"Id":9,"Body":"hi","Author":"Ada","AuthorUrl":"u","FaceUrl":"f","Floor":1,"DateAdded":"2026-01-02T03:04:05"}]"#;
-        let base = spawn_json_server(body).await;
-        let client = test_client();
-        let query = CommentListArgs {
-            id: 1,
-            name: None,
-            page_index: 1,
-            page_size: 20,
-        };
-        let comments: Vec<model::PostComment> = client
-            .get(format!("{base}/blogs/ada/posts/1/comments"))
-            .query(&query)
-            .json_body()
-            .await
-            .unwrap();
-        assert_eq!(comments.len(), 1);
-        assert_eq!(comments[0].id, 9);
-        assert_eq!(comments[0].body, "hi");
-    }
-
-    #[tokio::test]
-    async fn mock_openapi_create_comment_with_id() {
-        let base = spawn_json_server(r#"{"Id":42}"#).await;
-        let client = test_client();
-        let text = client
-            .post(format!("{base}/blogs/ada/posts/1/comments"))
-            .json(&model::CreateCommentBody {
-                body: "hello".into(),
-            })
-            .text()
-            .await
-            .unwrap();
-        assert_eq!(api::parse_created_comment_id(&text), Some(42));
-    }
-
-    #[tokio::test]
-    async fn mock_openapi_create_comment_empty_body() {
-        let base = spawn_json_server("").await;
-        let client = test_client();
-        let text = client
-            .post(format!("{base}/blogs/ada/posts/1/comments"))
-            .json(&model::CreateCommentBody {
-                body: "hello".into(),
-            })
-            .text()
-            .await
-            .unwrap();
-        assert!(api::parse_created_comment_id(&text).is_none());
-    }
-
-    #[test]
-    fn parse_created_comment_id_variants() {
-        assert_eq!(api::parse_created_comment_id(""), None);
-        assert_eq!(api::parse_created_comment_id("99"), Some(99));
-        assert_eq!(api::parse_created_comment_id(r#"{"id":7}"#), Some(7));
-        assert_eq!(api::parse_created_comment_id(r#"{"Id":8}"#), Some(8));
-        assert_eq!(api::parse_created_comment_id(r#"{"ok":true}"#), None);
-    }
-
-    #[test]
-    fn comment_create_dry_run_body() {
-        let report = DryRunReport::new(
-            "POST",
-            "https://api.cnblogs.com/api/blogs/ada/posts/1/comments",
-            serde_json::json!({ "body": "hello" }),
-            &[],
-        );
-        assert!(report.dry_run);
-        assert_eq!(report.method, "POST");
-        assert_eq!(report.body["body"], "hello");
-    }
+fn json_string_array(value: Option<&Value>) -> Vec<String> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }

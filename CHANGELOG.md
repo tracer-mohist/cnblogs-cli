@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Blog writes, category CRUD, tag list, draft-aware post list/show, and image
+  upload use `https://write.cnblogs.com/api` with the single `CNBLOGS_TOKEN`
+  (`Authorization: Bearer` and `Authorization-Type: pat`).
+- `category update` renames or edits a category in place (same id).
+- `post update` can change metadata only and keeps the existing body and
+  publish status when those flags are omitted.
+- `post list <blog>` stays on the public OpenAPI. `post list` without a blog
+  name, and `--include-drafts` / `--category-id` / `--search`, use the write API.
+- Transport failures (timeouts, connect errors) exit `6` (`io`).
+
+### Removed
+
+- XML-RPC write client, `quick-xml`, `CNBLOGS_METAWEBLOG_TOKEN`,
+  `CNBLOGS_METAWEBLOG_USERNAME`, `CNBLOGS_METAWEBLOG_BASE_URL`, cache fields
+  `metaweblog_token` / `metaweblog_username`, and `user login` flags
+  `--metaweblog-token` / `--metaweblog-username`.
+- Existing `~/.cnblogs/token` files still load; unknown legacy keys are ignored.
+
 ## [1.2.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.1.0...v1.2.0) - 2026-12-13
 
 ### Added

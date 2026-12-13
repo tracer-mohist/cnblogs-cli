@@ -24,6 +24,7 @@ mod ing;
 mod news;
 mod post;
 mod shared;
+mod tag;
 
 use std::process::ExitCode;
 
@@ -134,6 +135,7 @@ async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
         Commands::Ing { action } => ing::endpoint(action, ctx).await,
         Commands::News(action) => news::endpoint(action, ctx).await,
         Commands::Post(action) => post::endpoint(action, ctx).await,
+        Commands::Tag(action) => tag::endpoint(action, ctx).await,
     }
 }
 

@@ -21,23 +21,15 @@ use clap’s normal human output (not JSON).
 | Command | Success shape |
 |---------|----------------|
 | `user login <token>` | `UserInfo` object |
-| `user login --metaweblog-token <T>` | `{"metaweblog_token_saved":true}` |
-| `user login --metaweblog-username <U>` | `{"metaweblog_username_saved":true}` |
-| `user login` with both MetaWeblog flags | `{"metaweblog_token_saved":true,"metaweblog_username_saved":true}` |
 | `user status` | Auth status object (below) |
 | `user token` | `{"token":"...","token_source":"env\|file"}` |
 | `user logout` | `{"logged_out":true}` (file cleared; env vars unchanged) |
 | `user follower` / `user following` | Page object (API has `total_count`) |
 
-OpenAPI PAT resolution: `CNBLOGS_TOKEN` > `~/.cnblogs/token`. Missing OpenAPI
-credentials for commands that need them → Auth (exit `3`) naming
-`CNBLOGS_TOKEN`. MetaWeblog token: `CNBLOGS_METAWEBLOG_TOKEN` > file field
-`metaweblog_token`. MetaWeblog XML-RPC username (not a secret): non-empty
-`CNBLOGS_METAWEBLOG_USERNAME`, else non-empty file field `metaweblog_username`,
-else `blog_app`. The endpoint path stays `{metaweblog_base}/{blog_app}`.
-Blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`. Login flags that are omitted
-do not clear the stored token or username. `user status` adds
-`metaweblog_username` only when that name is configured.
+OpenAPI PAT resolution: `CNBLOGS_TOKEN` > `~/.cnblogs/token` field `token`.
+The same token authorizes the write API. Missing credentials → Auth (exit `3`)
+naming `CNBLOGS_TOKEN`. Blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`.
+Unknown keys in an existing credential file are ignored.
 
 `user status` when authenticated (includes `UserInfo` fields, no secret):
 
@@ -61,9 +53,6 @@ do not clear the stored token or username. `user status` adds
 }
 ```
 
-When a MetaWeblog username is configured, the same object also includes
-`"metaweblog_username":"login-name"`. Other fields are unchanged.
-
 `user status` when not authenticated (exit `0`):
 
 ```json
@@ -72,9 +61,6 @@ When a MetaWeblog username is configured, the same object also includes
   "token_source": "none"
 }
 ```
-
-Unauthenticated status also includes `metaweblog_username` when that name is
-configured, and omits it otherwise.
 
 `UserInfo` (login success):
 
@@ -145,34 +131,35 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 
 | Command | Success shape |
 |---------|----------------|
-| `post list` | Array of OpenAPI posts |
-| `post list --include-drafts` | Array of MetaWeblog recent posts (`id`,`title`,`published`,`categories`,`tags?`,`date_created?`,`url?`) |
+| `post list <blog>` | Array of OpenAPI posts (another user's public blog) |
+| `post list` / `--include-drafts` / `--category-id` / `--search` | Write-API page: `items`, `page_index`, `page_size`, `total_count` |
 | `post show <id>` | `{"id":…,"markdown":"…"}` |
-| `post show <id> --full` | Full MetaWeblog post (`id`,`title`,`published`,`categories`,`tags?`,`date_created?`,`url?`,`markdown`) |
+| `post show <id> --full` | Write-API post (`id`,`title`,`url`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
 | `post show <id> --comments` | Same as `post comment list` (comment array) |
 | `post create <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
-| `post update <id> <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
+| `post update <id> [file.md\|-] …` | `{"id":…,"published":bool}` (file optional; metadata-only keeps the body) |
 | `post delete <id> --yes` | `{"id":…,"deleted":true}` |
-| `post delete <id> --dry-run` | `{"dry_run":true,"method":"blogger.deletePost","target","body"}` (`--yes` not required; `body.username` is the resolved XML-RPC username; `body.password` is `***`) |
+| `post delete <id> --dry-run` | `{"dry_run":true,"method":"DELETE","target","body"}` (`--yes` not required) |
 | `post comment list <id> …` | Array of comments (API has no `total_count`) |
 | `post comment create <id> <body> …` | `{"id":…}` when API returns an id; else `{"created":true}` |
 | `post comment create --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` |
 | `post replay …` | Deprecated alias of `comment create` (same JSON); removed next minor |
 | write `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 
-Create/update use MetaWeblog. **Create** defaults to draft (`published: false`)
-unless `--publish` (or front matter `draft: false`). **Update** keeps the
-existing publish status when unspecified (resolved via `getPost`); dry-run
-shows `body.publish` as `"unchanged"` in that case. Delete without `--yes`
-and without `--dry-run` → Usage exit `2`. `--dry-run` is checked first, so
-`post delete --dry-run` succeeds without `--yes` and performs no request.
+Create/update use `https://write.cnblogs.com/api` `POST /posts`. **Create**
+defaults to draft (`published: false`, `isDraft: true`, `id: -1`) unless
+`--publish` (or front matter `draft: false`). **Update** loads `GET /posts/{id}`
+first. Omitted body and publish status stay as returned. Dry-run does not call
+the network; omitted `postBody` / `isDraft` are `"unchanged"`, and unresolved
+category names appear as `categoryNames`. Delete without `--yes` and without
+`--dry-run` → Usage exit `2`. `--dry-run` is checked first.
 Front matter is a YAML subset: `title`, `categories`, `tags`,
 `draft` only (see architecture docs). File path `-` reads Markdown from stdin.
 
-`post list` defaults to OpenAPI (published posts). `--include-drafts` switches
-to `metaWeblog.getRecentPosts` (`--page-size` → `numberOfPosts`) so drafts
-created via MetaWeblog are visible. `post show --full` uses `metaWeblog.getPost`
-(works for drafts; HTML bodies are converted to Markdown unless `[Markdown]`).
+`post list <blog>` is the public OpenAPI list. With no blog name, or with
+`--include-drafts`, `--category-id`, or `--search`, the list is
+`GET /posts/list` (`t=1`, `p`, `s`, optional `search` and `cid`).
+`post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`.
 `post show --comments` lists comments via OpenAPI (same shape as
 `post comment list`). Default `post show` reads `GET /api/blogposts/{id}/body`.
 HTTP 200 with an empty body or JSON `null` is a missing post: exit `4`,
@@ -197,29 +184,37 @@ an empty body; then success is `{"created":true}`.
 ```
 
 ```json
-[
-  {
-    "id": 42,
-    "title": "Draft note",
-    "published": false,
-    "categories": ["Rust"],
-    "tags": ["cli"],
-    "date_created": "2026-01-02T03:04:05+08:00",
-    "url": "https://www.cnblogs.com/ada/p/42"
-  }
-]
+{
+  "items": [
+    {
+      "id": 42,
+      "title": "Draft note",
+      "url": "https://www.cnblogs.com/ada/p/42",
+      "is_draft": true,
+      "is_published": false,
+      "is_markdown": true,
+      "access_permission": 0,
+      "view_count": 1,
+      "date_published": "2026-01-02T03:04:05"
+    }
+  ],
+  "page_index": 1,
+  "page_size": 10,
+  "total_count": 1
+}
 ```
 
 ```json
 {
   "id": 42,
   "title": "Draft note",
-  "published": false,
-  "categories": ["Rust"],
-  "tags": ["cli"],
-  "date_created": "2026-01-02T03:04:05+08:00",
   "url": "https://www.cnblogs.com/ada/p/42",
-  "markdown": "# Draft note\n\nBody…"
+  "post_body": "# Draft note\n\nBody…",
+  "category_ids": [3],
+  "tags": ["cli"],
+  "is_markdown": true,
+  "is_draft": true,
+  "access_permission": 0
 }
 ```
 
@@ -245,28 +240,59 @@ an empty body; then success is `{"created":true}`.
 
 | Command | Success shape |
 |---------|----------------|
-| `category list` | Array of `{"title":…,"id"?,"description"?}` |
-| `category create <name> …` | `{"id":…,"title":…}` |
-| create `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+| `category list` | Array of `{category_id,title,description,item_count,visible,order,parent_id?}` |
+| `category list --site` | Array of `{id,title,parent_id?,children?}` |
+| `category create <title> …` | `{category_id?,title,visible,description}` |
+| `category update <id> …` | Updated category object (same `category_id`) |
+| `category delete <id> --yes` | `{"id":…,"deleted":true}` |
+| create/update/delete `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 
-Uses MetaWeblog. List drops system markers such as `[Markdown]` and
-`[发布至博客园首页]` (they are post flags, not user categories).
+`category list` is `GET /v2/blog-category-types/1/categories`. Create is
+`POST /category/blog/1` (`title`, `visible`, `description`; `--hidden` sets
+`visible` false). Update fetches the current row and `PUT /category/blog/{id}`
+with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`.
+Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
 
 ```json
 [
   {
-    "title": "[随笔分类]Rust",
-    "id": 42,
-    "description": "Rust notes"
+    "category_id": 42,
+    "title": "Rust",
+    "description": "Rust notes",
+    "item_count": 3,
+    "visible": true,
+    "order": 1
   }
 ]
 ```
 
 ```json
 {
-  "id": 1536823,
-  "title": "Rust"
+  "category_id": 1536823,
+  "title": "Rust",
+  "visible": true,
+  "description": ""
 }
+```
+
+## `tag`
+
+| Command | Success shape |
+|---------|----------------|
+| `tag list` | Array of `{id,name,use_count,private_use_count,create_time?,is_preset,order?}` |
+
+```json
+[
+  {
+    "id": 1,
+    "name": "cli",
+    "use_count": 5,
+    "private_use_count": 1,
+    "create_time": "2026-01-02T03:04:05",
+    "is_preset": false,
+    "order": 2
+  }
+]
 ```
 
 ## `image`
@@ -274,11 +300,11 @@ Uses MetaWeblog. List drops system markers such as `[Markdown]` and
 | Command | Success shape |
 |---------|----------------|
 | `image upload <path>` | `{"url":"…"}` |
-| upload `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`; `body.file.bits` is `"<N bytes>"`, not base64) |
+| upload `--dry-run` | `{"dry_run":true,"method":"POST","target","body"}` (`file_name`, `mime`, `size`; no file bytes) |
 
-Uses `metaWeblog.newMediaObject`. Allowed extensions: `png` / `jpg` /
-`jpeg` / `gif` / `webp` / `svg`. Files over **10 MiB** → Usage exit `2`
-(client guard matching the commonly reported Cnblogs single-image limit).
+Uses `POST /posts/body/images` (multipart field `image`, 120s timeout).
+Allowed extensions: `png` / `jpg` / `jpeg` / `gif` / `webp` / `svg`.
+Files over **10 MiB** → Usage exit `2`.
 
 ```json
 {

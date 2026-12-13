@@ -28,7 +28,7 @@ pub(crate) enum Error {
     #[error("{0}")]
     NotFound(String),
 
-    /// Other HTTP/business failures (including transport with `status: None`).
+    /// Other HTTP/business failures (4xx/5xx other than auth and not-found).
     #[error("{message}")]
     Api {
         message: String,

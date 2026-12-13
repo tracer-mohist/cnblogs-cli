@@ -1,34 +1,34 @@
-//! Build `MetaWeblog` create/update/delete payloads from Markdown + flags.
+//! Build write-API create/update payloads from Markdown + flags.
 
 use std::io::Read;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use crate::post::command::MarkdownWriteFlags;
-use crate::post::frontmatter::{FrontMatter, split_front_matter};
+use crate::post::frontmatter::split_front_matter;
 use crate::shared::error::{Error, Result};
-use crate::shared::metaweblog::RpcValue;
-
-pub(crate) const MARKDOWN_CATEGORY: &str = "[Markdown]";
 
 /// How publish/draft should be applied for a write.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PublishDecision {
     /// Explicit draft (`false`) or publish (`true`).
     Set(bool),
-    /// Update only: keep whatever the server currently has (resolved via `getPost`,
-    /// or shown as `"unchanged"` on dry-run without calling the API).
+    /// Update only: keep the server's current `isDraft`.
     KeepExisting,
 }
 
+/// Fields collected from a file and/or flags before category-name lookup.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct PreparedPost {
-    pub(crate) title: String,
-    pub(crate) body: String,
-    pub(crate) categories: Vec<String>,
+pub(crate) struct PostPatch {
+    pub(crate) title: Option<String>,
+    pub(crate) body: Option<String>,
+    pub(crate) category_ids: Vec<u64>,
+    pub(crate) category_names: Vec<String>,
+    pub(crate) categories_set: bool,
     pub(crate) tags: Vec<String>,
+    pub(crate) tags_set: bool,
     pub(crate) publish: PublishDecision,
 }
 
@@ -63,65 +63,111 @@ pub(crate) fn load_markdown_reader(mut reader: impl Read, label: &str) -> Result
 pub(crate) fn prepare_post_for_create(
     source: &str,
     flags: &MarkdownWriteFlags,
-) -> Result<PreparedPost> {
-    let mut prepared = prepare_post_base(source, flags)?;
-    if prepared.publish == PublishDecision::KeepExisting {
-        // Create safe default: draft.
-        prepared.publish = PublishDecision::Set(false);
+) -> Result<PostPatch> {
+    let mut patch = prepare_from_source(source, flags)?;
+    if patch
+        .title
+        .as_ref()
+        .is_none_or(|title| title.trim().is_empty())
+    {
+        return Err(Error::Usage(
+            "post title is required (pass --title or set front matter title)".into(),
+        ));
     }
-    Ok(prepared)
+    if patch.publish == PublishDecision::KeepExisting {
+        patch.publish = PublishDecision::Set(false);
+    }
+    patch.body = Some(patch.body.unwrap_or_default());
+    Ok(patch)
 }
 
-pub(crate) fn prepare_post_for_update(
+pub(crate) fn prepare_post_for_update_file(
     source: &str,
     flags: &MarkdownWriteFlags,
-) -> Result<PreparedPost> {
-    prepare_post_base(source, flags)
-}
-
-fn prepare_post_base(source: &str, flags: &MarkdownWriteFlags) -> Result<PreparedPost> {
-    let (fm, body) = split_front_matter(source)?;
-    merge_post(fm, body, flags)
-}
-
-pub(crate) fn merge_post(
-    fm: FrontMatter,
-    body: String,
-    flags: &MarkdownWriteFlags,
-) -> Result<PreparedPost> {
-    let title = flags
+) -> Result<PostPatch> {
+    let patch = prepare_from_source(source, flags)?;
+    if patch
         .title
-        .clone()
-        .or(fm.title)
-        .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| {
-            Error::Usage("post title is required (pass --title or set front matter title)".into())
-        })?;
+        .as_ref()
+        .is_none_or(|title| title.trim().is_empty())
+    {
+        return Err(Error::Usage(
+            "post title is required (pass --title or set front matter title)".into(),
+        ));
+    }
+    Ok(patch)
+}
 
-    let categories = if flags.category.is_empty() {
-        fm.categories
+pub(crate) fn prepare_metadata_only(flags: &MarkdownWriteFlags) -> Result<PostPatch> {
+    let (category_ids, category_names, categories_set) = category_selection(flags, &[]);
+    let (tags, tags_set) = if flags.tag.is_empty() {
+        (Vec::new(), false)
     } else {
-        flags.category.clone()
+        (flags.tag.clone(), true)
     };
-    let tags = if flags.tag.is_empty() {
-        fm.tags
-    } else {
-        flags.tag.clone()
-    };
-
-    let publish = resolve_publish_decision(flags.draft, flags.publish, fm.draft);
-
-    Ok(PreparedPost {
+    let publish = resolve_publish_decision(flags.draft, flags.publish, None);
+    let title = flags.title.clone().filter(|value| !value.trim().is_empty());
+    if title.is_none() && !categories_set && !tags_set && publish == PublishDecision::KeepExisting {
+        return Err(Error::Usage(
+            "post update requires a Markdown file or at least one of --title, --category, --category-id, --tag, --publish, --draft".into(),
+        ));
+    }
+    Ok(PostPatch {
         title,
-        body,
-        categories,
+        body: None,
+        category_ids,
+        category_names,
+        categories_set,
         tags,
+        tags_set,
         publish,
     })
 }
 
-/// Flags / front matter → decision. Unspecified stays [`PublishDecision::KeepExisting`]
-/// (create maps that to draft; update resolves via `getPost` or dry-run `"unchanged"`).
+fn prepare_from_source(source: &str, flags: &MarkdownWriteFlags) -> Result<PostPatch> {
+    let (fm, body) = split_front_matter(source)?;
+    let title = flags
+        .title
+        .clone()
+        .or(fm.title)
+        .filter(|value| !value.trim().is_empty());
+    let (category_ids, category_names, categories_set) = category_selection(flags, &fm.categories);
+    let (tags, tags_set) = if flags.tag.is_empty() {
+        if fm.tags.is_empty() {
+            (Vec::new(), false)
+        } else {
+            (fm.tags, true)
+        }
+    } else {
+        (flags.tag.clone(), true)
+    };
+    Ok(PostPatch {
+        title,
+        body: Some(body),
+        category_ids,
+        category_names,
+        categories_set,
+        tags,
+        tags_set,
+        publish: resolve_publish_decision(flags.draft, flags.publish, fm.draft),
+    })
+}
+
+fn category_selection(
+    flags: &MarkdownWriteFlags,
+    front_matter: &[String],
+) -> (Vec<u64>, Vec<String>, bool) {
+    if !flags.category.is_empty() || !flags.category_id.is_empty() {
+        return (flags.category_id.clone(), flags.category.clone(), true);
+    }
+    if front_matter.is_empty() {
+        (Vec::new(), Vec::new(), false)
+    } else {
+        (Vec::new(), front_matter.to_vec(), true)
+    }
+}
+
+/// Flags / front matter → decision. Unspecified stays [`PublishDecision::KeepExisting`].
 pub(crate) fn resolve_publish_decision(
     flag_draft: bool,
     flag_publish: bool,
@@ -138,195 +184,183 @@ pub(crate) fn resolve_publish_decision(
     }
 }
 
-pub(crate) fn with_markdown_category(categories: &[String]) -> Vec<String> {
-    let mut out = Vec::with_capacity(categories.len() + 1);
-    if !categories.iter().any(|c| c == MARKDOWN_CATEGORY) {
-        out.push(MARKDOWN_CATEGORY.to_owned());
-    }
-    out.extend(categories.iter().cloned());
-    out
+pub(crate) fn explicit_category_ids(ids: &[u64]) -> Result<Vec<i64>> {
+    ids.iter()
+        .map(|id| {
+            i64::try_from(*id).map_err(|_err| {
+                Error::Usage(format!("category id {id} does not fit in a JSON number"))
+            })
+        })
+        .collect()
 }
 
-pub(crate) fn post_struct(prepared: &PreparedPost) -> RpcValue {
-    let categories = with_markdown_category(&prepared.categories);
-    let mut members = vec![
-        ("title".into(), RpcValue::String(prepared.title.clone())),
-        (
-            "description".into(),
-            RpcValue::String(prepared.body.clone()),
-        ),
-        ("dateCreated".into(), RpcValue::Int(0)),
-        (
-            "categories".into(),
-            RpcValue::Array(categories.into_iter().map(RpcValue::String).collect()),
-        ),
-    ];
-    if !prepared.tags.is_empty() {
-        members.push((
-            "mt_keywords".into(),
-            RpcValue::String(prepared.tags.join(",")),
-        ));
-    }
-    RpcValue::Struct(members)
-}
-
-fn require_set_publish(prepared: &PreparedPost) -> Result<bool> {
-    match prepared.publish {
-        PublishDecision::Set(publish) => Ok(publish),
-        PublishDecision::KeepExisting => Err(Error::Usage(
-            "internal error: publish decision not resolved before MetaWeblog write".into(),
-        )),
-    }
-}
-
-pub(crate) fn new_post_params(
-    username: &str,
-    password: &str,
-    prepared: &PreparedPost,
-) -> Result<Vec<RpcValue>> {
-    let publish = require_set_publish(prepared)?;
-    Ok(vec![
-        RpcValue::String(String::new()),
-        RpcValue::String(username.to_owned()),
-        RpcValue::String(password.to_owned()),
-        post_struct(prepared),
-        RpcValue::Boolean(publish),
-    ])
-}
-
-pub(crate) fn edit_post_params(
-    post_id: u64,
-    username: &str,
-    password: &str,
-    prepared: &PreparedPost,
-) -> Result<Vec<RpcValue>> {
-    let publish = require_set_publish(prepared)?;
-    Ok(vec![
-        RpcValue::String(post_id.to_string()),
-        RpcValue::String(username.to_owned()),
-        RpcValue::String(password.to_owned()),
-        post_struct(prepared),
-        RpcValue::Boolean(publish),
-    ])
-}
-
-pub(crate) fn get_post_params(post_id: u64, username: &str, password: &str) -> Vec<RpcValue> {
-    vec![
-        RpcValue::String(post_id.to_string()),
-        RpcValue::String(username.to_owned()),
-        RpcValue::String(password.to_owned()),
-    ]
-}
-
-pub(crate) fn delete_post_params(post_id: u64, username: &str, password: &str) -> Vec<RpcValue> {
-    vec![
-        RpcValue::String(String::new()),
-        RpcValue::String(post_id.to_string()),
-        RpcValue::String(username.to_owned()),
-        RpcValue::String(password.to_owned()),
-        RpcValue::Boolean(true),
-    ]
-}
-
-/// Read publish state from a `metaWeblog.getPost` struct.
-///
-/// Official Cnblogs `MetaWeblog` `Post` docs do not list a publish field; WordPress-style
-/// `post_status` / `publish` are accepted when present. Returns `None` if unknown.
-pub(crate) fn parse_publish_from_get_post(value: &RpcValue) -> Option<bool> {
-    let RpcValue::Struct(members) = value else {
-        return None;
+/// Create body (`POST /posts`, `id: -1`). `category_ids` are already resolved.
+pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Value {
+    let publish = match patch.publish {
+        PublishDecision::Set(value) => value,
+        PublishDecision::KeepExisting => false,
     };
-    for (name, member) in members {
-        match name.as_str() {
-            "post_status" | "postStatus" | "status" => {
-                if let Some(s) = member.as_str() {
-                    return status_string_to_publish(s);
-                }
-            }
-            "publish" | "published" | "isPublished" | "IsPublished" => {
-                if let Some(b) = member.as_bool() {
-                    return Some(b);
-                }
-                if let Some(n) = member.as_int() {
-                    return Some(n != 0);
-                }
-                if let Some(s) = member.as_str() {
-                    return status_string_to_publish(s);
-                }
-            }
-            _ => {}
+    json!({
+        "id": -1,
+        "author": "",
+        "autoDesc": "",
+        "blogTeamIds": [],
+        "canChangeCreatedTime": false,
+        "categoryIds": category_ids,
+        "changeCreatedTime": false,
+        "changePostType": false,
+        "description": "",
+        "displayOnHomePage": true,
+        "entryName": "",
+        "featuredImage": "",
+        "inSiteCandidate": false,
+        "inSiteHome": false,
+        "includeInMainSyndication": false,
+        "isAllowComments": true,
+        "isDraft": !publish,
+        "isMarkdown": true,
+        "isOnlyForRegisterUser": false,
+        "isPinned": false,
+        "isPublished": publish,
+        "isUpdateDateAdded": false,
+        "postBody": patch.body.clone().unwrap_or_default(),
+        "postType": 1,
+        "accessPermission": 0,
+        "removeScript": true,
+        "tags": if patch.tags_set { patch.tags.clone() } else { Vec::<String>::new() },
+        "title": patch.title.clone().unwrap_or_default(),
+    })
+}
+
+/// Dry-run create/update view. Category names are shown without a network lookup.
+pub(crate) fn dry_run_write_body(post_id: i64, patch: &PostPatch) -> Result<Value> {
+    let ids = explicit_category_ids(&patch.category_ids)?;
+    let mut body = if post_id < 0 {
+        build_create_body(patch, &ids)
+    } else {
+        dry_run_update_skeleton(post_id, patch, &ids)
+    };
+    if !patch.category_names.is_empty()
+        && let Some(obj) = body.as_object_mut()
+    {
+        obj.insert(
+            "categoryNames".into(),
+            Value::Array(
+                patch
+                    .category_names
+                    .iter()
+                    .cloned()
+                    .map(Value::String)
+                    .collect(),
+            ),
+        );
+    }
+    Ok(body)
+}
+
+fn dry_run_update_skeleton(post_id: i64, patch: &PostPatch, ids: &[i64]) -> Value {
+    let mut map = Map::new();
+    map.insert("id".into(), Value::from(post_id));
+    map.insert("title".into(), opt_or_unchanged(patch.title.as_deref()));
+    map.insert("postBody".into(), opt_or_unchanged(patch.body.as_deref()));
+    map.insert("isMarkdown".into(), Value::Bool(true));
+    map.insert("postType".into(), json!(1));
+    match patch.publish {
+        PublishDecision::Set(publish) => {
+            map.insert("isDraft".into(), Value::Bool(!publish));
+        }
+        PublishDecision::KeepExisting => {
+            map.insert("isDraft".into(), json!("unchanged"));
         }
     }
-    None
+    if patch.categories_set {
+        map.insert("categoryIds".into(), json!(ids));
+    } else {
+        map.insert("categoryIds".into(), json!("unchanged"));
+    }
+    if patch.tags_set {
+        map.insert("tags".into(), json!(patch.tags));
+    } else {
+        map.insert("tags".into(), json!("unchanged"));
+    }
+    Value::Object(map)
 }
 
-fn status_string_to_publish(status: &str) -> Option<bool> {
-    match status.trim().to_ascii_lowercase().as_str() {
-        "publish" | "published" | "public" => Some(true),
-        "draft" | "unpublished" | "private" | "pending" => Some(false),
-        _ => None,
+fn opt_or_unchanged(value: Option<&str>) -> Value {
+    value.map_or_else(|| json!("unchanged"), |text| Value::String(text.to_owned()))
+}
+
+/// Overlay a patch onto a `blogPost` object returned by `GET /posts/{id}`.
+pub(crate) fn apply_patch(
+    post: &mut Map<String, Value>,
+    post_id: u64,
+    patch: &PostPatch,
+    category_ids: Option<&[i64]>,
+) -> Result<()> {
+    let id = i64::try_from(post_id)
+        .map_err(|_err| Error::Usage(format!("post id {post_id} does not fit in a JSON number")))?;
+    post.insert("id".into(), Value::from(id));
+    if let Some(title) = &patch.title {
+        post.insert("title".into(), Value::String(title.clone()));
+    }
+    if let Some(body) = &patch.body {
+        post.insert("postBody".into(), Value::String(body.clone()));
+        post.insert("isMarkdown".into(), Value::Bool(true));
+    }
+    if let Some(ids) = category_ids {
+        post.insert("categoryIds".into(), json!(ids));
+    }
+    if patch.tags_set {
+        post.insert("tags".into(), json!(patch.tags));
+    }
+    if let PublishDecision::Set(publish) = patch.publish {
+        post.insert("isDraft".into(), Value::Bool(!publish));
+        post.insert("isPublished".into(), Value::Bool(publish));
+    }
+    post.insert("postType".into(), json!(1));
+    Ok(())
+}
+
+pub(crate) fn published_flag(post: &Map<String, Value>) -> bool {
+    match post.get("isDraft").and_then(Value::as_bool) {
+        Some(is_draft) => !is_draft,
+        None => post
+            .get("isPublished")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     }
 }
 
-pub(crate) fn publish_status_unknown_usage() -> Error {
-    Error::Usage(
-        "could not determine current publish status from metaWeblog.getPost; pass --draft or --publish".into(),
-    )
+pub(crate) fn parse_saved_post_id(text: &str) -> Result<u64> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Decode("write API post response was empty".into()));
+    }
+    let value: Value = serde_json::from_str(trimmed)?;
+    let id = json_i64(value.get("id"))
+        .ok_or_else(|| Error::Decode("write API post response missing id".into()))?;
+    u64::try_from(id).map_err(|_err| Error::Decode(format!("post id {id} is out of range")))
 }
 
-pub(crate) fn dry_run_body_for_write(
-    username: &str,
-    password: &str,
-    prepared: &PreparedPost,
-) -> serde_json::Value {
-    let publish = match prepared.publish {
-        PublishDecision::Set(b) => json!(b),
-        PublishDecision::KeepExisting => json!("unchanged"),
-    };
-    json!({
-        "blogid": "",
-        "username": username,
-        "password": password,
-        "post": {
-            "title": prepared.title,
-            "description": prepared.body,
-            "categories": with_markdown_category(&prepared.categories),
-            "mt_keywords": prepared.tags.join(","),
-        },
-        "publish": publish,
-    })
-}
-
-pub(crate) fn dry_run_body_for_delete(
-    post_id: u64,
-    username: &str,
-    password: &str,
-) -> serde_json::Value {
-    json!({
-        "appKey": "",
-        "postid": post_id.to_string(),
-        "username": username,
-        "password": password,
-        "publish": true,
-    })
-}
-
-pub(crate) fn parse_new_post_id(value: &RpcValue) -> Result<u64> {
-    let s = value
-        .as_str()
-        .ok_or_else(|| Error::Decode("metaWeblog.newPost expected string post id".into()))?;
-    s.parse::<u64>()
-        .map_err(|err| Error::Decode(format!("metaWeblog.newPost id '{s}': {err}")))
+pub(crate) fn json_i64(node: Option<&Value>) -> Option<i64> {
+    let value = node?;
+    if value.is_null() {
+        return None;
+    }
+    if let Some(number) = value.as_i64() {
+        return Some(number);
+    }
+    value.as_u64().and_then(|number| i64::try_from(number).ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::post::frontmatter::FrontMatter;
 
     fn flags(
         title: Option<&str>,
         category: &[&str],
+        category_id: &[u64],
         tag: &[&str],
         draft: bool,
         publish: bool,
@@ -334,6 +368,7 @@ mod tests {
         MarkdownWriteFlags {
             title: title.map(str::to_owned),
             category: category.iter().map(|s| (*s).to_owned()).collect(),
+            category_id: category_id.to_vec(),
             tag: tag.iter().map(|s| (*s).to_owned()).collect(),
             draft,
             publish,
@@ -343,92 +378,92 @@ mod tests {
 
     #[test]
     fn flag_title_overrides_front_matter() {
-        let fm = FrontMatter {
-            title: Some("fm".into()),
-            categories: vec!["c1".into()],
-            tags: vec!["t1".into()],
-            draft: Some(true),
-        };
-        let prepared = merge_post(
-            fm,
-            "body".into(),
-            &flags(Some("cli"), &["c2"], &["t2"], false, true),
+        let source = "---\ntitle: fm\ncategories: [c1]\ntags: [t1]\ndraft: true\n---\nbody\n";
+        let patch = prepare_post_for_create(
+            source,
+            &flags(Some("cli"), &["c2"], &[9], &["t2"], false, true),
         )
         .unwrap();
-        assert_eq!(prepared.title, "cli");
-        assert_eq!(prepared.categories, vec!["c2"]);
-        assert_eq!(prepared.tags, vec!["t2"]);
-        assert_eq!(prepared.publish, PublishDecision::Set(true));
+        assert_eq!(patch.title.as_deref(), Some("cli"));
+        assert_eq!(patch.category_names, vec!["c2"]);
+        assert_eq!(patch.category_ids, vec![9]);
+        assert_eq!(patch.tags, vec!["t2"]);
+        assert_eq!(patch.publish, PublishDecision::Set(true));
+        assert!(patch.categories_set);
     }
 
     #[test]
     fn create_unspecified_defaults_to_draft() {
-        let prepared = prepare_post_for_create(
+        let patch = prepare_post_for_create(
             "---\ntitle: T\n---\nbody\n",
-            &flags(None, &[], &[], false, false),
+            &flags(None, &[], &[], &[], false, false),
         )
         .unwrap();
-        assert_eq!(prepared.publish, PublishDecision::Set(false));
+        assert_eq!(patch.publish, PublishDecision::Set(false));
+        let body = build_create_body(&patch, &[]);
+        assert_eq!(body["id"], -1);
+        assert_eq!(body["isDraft"], true);
+        assert_eq!(body["isMarkdown"], true);
+        assert_eq!(body["postType"], 1);
+        assert_eq!(body["postBody"], "body\n");
     }
 
     #[test]
-    fn update_unspecified_keeps_existing() {
-        let prepared = prepare_post_for_update(
+    fn update_unspecified_keeps_existing_on_dry_run() {
+        let patch = prepare_post_for_update_file(
             "---\ntitle: T\n---\nbody\n",
-            &flags(None, &[], &[], false, false),
+            &flags(None, &[], &[], &[], false, false),
         )
         .unwrap();
-        assert_eq!(prepared.publish, PublishDecision::KeepExisting);
-        let body = dry_run_body_for_write("ada", "secret", &prepared);
-        assert_eq!(body["publish"], "unchanged");
+        assert_eq!(patch.publish, PublishDecision::KeepExisting);
+        let body = dry_run_write_body(4, &patch).unwrap();
+        assert_eq!(body["isDraft"], "unchanged");
+        assert_eq!(body["postBody"], "body\n");
+        assert_eq!(body["categoryIds"], "unchanged");
     }
 
     #[test]
-    fn update_draft_flag_sets_false() {
-        let prepared = prepare_post_for_update(
-            "---\ntitle: T\n---\nbody\n",
-            &flags(None, &[], &[], true, false),
+    fn dry_run_shows_category_names_without_ids() {
+        let patch = prepare_post_for_create(
+            "---\ntitle: T\ncategories: [Rust]\n---\nbody\n",
+            &flags(None, &[], &[], &[], false, false),
         )
         .unwrap();
-        assert_eq!(prepared.publish, PublishDecision::Set(false));
+        let body = dry_run_write_body(-1, &patch).unwrap();
+        assert_eq!(body["categoryIds"], json!([]));
+        assert_eq!(body["categoryNames"], json!(["Rust"]));
     }
 
     #[test]
-    fn parse_publish_from_post_status() {
-        let value = RpcValue::Struct(vec![
-            ("title".into(), RpcValue::String("t".into())),
-            ("post_status".into(), RpcValue::String("publish".into())),
-        ]);
-        assert_eq!(parse_publish_from_get_post(&value), Some(true));
-
-        let draft = RpcValue::Struct(vec![(
-            "post_status".into(),
-            RpcValue::String("draft".into()),
-        )]);
-        assert_eq!(parse_publish_from_get_post(&draft), Some(false));
+    fn metadata_only_requires_a_change() {
+        let err = prepare_metadata_only(&flags(None, &[], &[], &[], false, false)).unwrap_err();
+        assert!(matches!(err, Error::Usage(_)));
     }
 
     #[test]
-    fn parse_publish_unknown_returns_none() {
-        let value = RpcValue::Struct(vec![("title".into(), RpcValue::String("t".into()))]);
-        assert_eq!(parse_publish_from_get_post(&value), None);
-    }
-
-    #[test]
-    fn markdown_category_injected_once() {
-        assert_eq!(
-            with_markdown_category(&["rust".into()]),
-            vec![MARKDOWN_CATEGORY, "rust"]
-        );
-        assert_eq!(
-            with_markdown_category(&[MARKDOWN_CATEGORY.into(), "rust".into()]),
-            vec![MARKDOWN_CATEGORY, "rust"]
-        );
+    fn apply_patch_preserves_omitted_body() {
+        let mut post = serde_json::json!({
+            "id": 1,
+            "title": "Old",
+            "postBody": "keep-me",
+            "isDraft": true,
+            "categoryIds": [3],
+            "tags": ["old"]
+        });
+        let obj = post.as_object_mut().unwrap();
+        let patch =
+            prepare_metadata_only(&flags(Some("New"), &[], &[], &[], false, false)).unwrap();
+        apply_patch(obj, 7, &patch, None).unwrap();
+        assert_eq!(post["id"], 7);
+        assert_eq!(post["title"], "New");
+        assert_eq!(post["postBody"], "keep-me");
+        assert_eq!(post["isDraft"], true);
+        assert_eq!(post["categoryIds"], json!([3]));
     }
 
     #[test]
     fn missing_title_is_usage() {
-        let err = prepare_post_for_create("no title\n", &flags(None, &[], &[], false, false))
+        let err = prepare_post_for_create("no title\n", &flags(None, &[], &[], &[], false, false))
             .unwrap_err();
         assert!(matches!(err, Error::Usage(_)));
     }
@@ -438,14 +473,9 @@ mod tests {
         let src = "---\ntitle: from-stdin\n---\n\nbody\n";
         let loaded = load_markdown_reader(src.as_bytes(), "stdin").unwrap();
         assert_eq!(loaded, src);
-        let prepared =
-            prepare_post_for_create(&loaded, &flags(None, &[], &[], false, false)).unwrap();
-        assert_eq!(prepared.title, "from-stdin");
-        assert!(prepared.body.contains("body"), "{}", prepared.body);
-    }
-
-    #[test]
-    fn load_markdown_file_dash_is_stdin_sentinel() {
-        assert_eq!(Path::new("-").as_os_str(), "-");
+        let patch =
+            prepare_post_for_create(&loaded, &flags(None, &[], &[], &[], false, false)).unwrap();
+        assert_eq!(patch.title.as_deref(), Some("from-stdin"));
+        assert!(patch.body.as_deref().unwrap_or("").contains("body"));
     }
 }
