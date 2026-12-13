@@ -71,6 +71,64 @@ pub(crate) async fn create_comment(
     Ok(parse_created_comment_id(&text))
 }
 
+pub(crate) async fn write_get_text(c: &ApiClient, path: &str) -> Result<String> {
+    c.get(urls::write_url(path)).text().await
+}
+
+pub(crate) async fn write_post_json(c: &ApiClient, body: &Value) -> Result<String> {
+    c.post(urls::write_url("posts")).json(body).text().await
+}
+
+pub(crate) async fn write_delete_post(c: &ApiClient, id: u64) -> Result<u16> {
+    c.delete(urls::write_url(&format!("posts/{id}")))
+        .status()
+        .await
+}
+
+/// Category id + title pairs for resolving `--category` names.
+pub(crate) async fn write_category_titles(c: &ApiClient) -> Result<Vec<(i64, String)>> {
+    let text = c
+        .get(urls::write_url("v2/blog-category-types/1/categories"))
+        .text()
+        .await?;
+    parse_category_titles(&text)
+}
+
+pub(crate) fn parse_category_titles(text: &str) -> Result<Vec<(i64, String)>> {
+    let value: Value = serde_json::from_str(text.trim())?;
+    let items = if let Some(list) = value.as_array() {
+        list
+    } else {
+        value
+            .get("categories")
+            .and_then(Value::as_array)
+            .ok_or_else(|| Error::Decode("category list missing categories array".into()))?
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let Some(id) = json_i64(obj.get("categoryId")).or_else(|| json_i64(obj.get("id"))) else {
+            continue;
+        };
+        let title = obj
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        out.push((id, title));
+    }
+    Ok(out)
+}
+
+fn json_i64(node: Option<&Value>) -> Option<i64> {
+    let value = node?;
+    value
+        .as_i64()
+        .or_else(|| value.as_u64().and_then(|n| i64::try_from(n).ok()))
+}
+
 /// Best-effort parse of a create-comment response for a comment id.
 pub(crate) fn parse_created_comment_id(text: &str) -> Option<u64> {
     let trimmed = text.trim();

@@ -30,46 +30,50 @@ export CNBLOGS_TOKEN=…          # preferred
 cnblogs user login YOUR_PAT
 ```
 
-Credentials are stored in `~/.cnblogs/token` (Unix mode `0600`). MetaWeblog
-writes use a separate token (`CNBLOGS_METAWEBLOG_TOKEN` or
-`cnblogs user login --metaweblog-token …`). The XML-RPC username is often
-different from the blog app: set `CNBLOGS_METAWEBLOG_USERNAME` or
-`cnblogs user login --metaweblog-username <USERNAME>` (alone or with the
-token / PAT). When that name is unset, the CLI falls back to `blog_app`.
-The RPC URL still uses `blog_app`. See `cnblogs user --help` and
+Credentials are stored in `~/.cnblogs/token` (Unix mode `0600`). The same
+`CNBLOGS_TOKEN` authorizes `https://write.cnblogs.com/api` (`Authorization:
+Bearer` and `Authorization-Type: pat`). Unknown keys already in that file are
+ignored. See `cnblogs user --help` and
 [docs/architecture.md](docs/architecture.md).
 
-### Publish a Markdown post (MetaWeblog)
+### Publish a Markdown post
 
 **Create** defaults to **draft**; add `--publish` to publish. **Update** keeps
-the post's existing publish/draft status unless you pass `--draft`,
-`--publish`, or set front matter `draft`. Front matter is a small YAML subset
-(`title`, `categories`, `tags`, `draft` only); CLI flags win over front matter.
+omitted fields, including the body when you pass only metadata flags, and keeps
+publish status unless you pass `--draft`, `--publish`, or set front matter
+`draft`. Front matter is a small YAML subset (`title`, `categories`, `tags`,
+`draft` only); CLI flags win over front matter. Category names are resolved to
+ids. `--dry-run` prints the request and does not call the network.
 See [docs/architecture.md](docs/architecture.md).
 
 ```sh
-export CNBLOGS_METAWEBLOG_TOKEN=…
-export CNBLOGS_BLOG_APP=your-blog   # if not already cached via login/status
-export CNBLOGS_METAWEBLOG_USERNAME=your-login  # when it differs from the blog app
+export CNBLOGS_BLOG_APP=your-blog   # public OpenAPI reads, if not cached
 
 cnblogs post create ./post.md --dry-run
 cnblogs post create ./post.md                  # draft
-cnblogs post create ./post.md --publish
+cnblogs post create ./post.md --publish --category-id 3 --tag cli
 printf '%s\n' '---' 'title: from stdin' '---' '' 'body' | cnblogs post create - --dry-run
-cnblogs post update 123 ./post.md --title 'New'   # keeps publish status
-cnblogs post update 123 ./post.md --draft         # unpublish to draft
-cnblogs post delete 123 --dry-run          # no --yes required
+cnblogs post update 123 --title 'New'             # keeps body and publish status
+cnblogs post update 123 ./post.md --draft
+cnblogs post delete 123 --dry-run                 # no --yes required
 cnblogs post delete 123 --yes
 
-cnblogs post list --include-drafts --page-size 20   # MetaWeblog recent (incl. drafts)
-cnblogs post show 123 --full                        # MetaWeblog metadata + Markdown
+cnblogs post list --include-drafts --page-size 20
+cnblogs post list --search rust --category-id 3
+cnblogs post list your-blog                       # another user's public posts
+cnblogs post show 123 --full                      # raw Markdown + metadata
 cnblogs post show 123 --comments --page-size 20
 
-cnblogs category list                             # hides [Markdown] system markers
-cnblogs category create 'Rust' --dry-run
-cnblogs category create 'Rust'
+cnblogs category list
+cnblogs category list --site
+cnblogs category create 'Rust' --description 'notes' --dry-run
+cnblogs category update 3 --title 'New name'
+cnblogs category delete 3 --dry-run
+cnblogs category delete 3 --yes
 
-cnblogs image upload ./shot.png --dry-run         # bits shown as "<N bytes>"
+cnblogs tag list
+
+cnblogs image upload ./shot.png --dry-run
 cnblogs image upload ./shot.png                   # prints URL
 
 cnblogs post comment list 123 --page-size 20

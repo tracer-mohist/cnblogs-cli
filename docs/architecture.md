@@ -26,7 +26,6 @@ src/
 │   ├── config.rs               # ~/.cnblogs/token + credential resolution
 │   ├── output.rs               # stdout / stderr helpers
 │   ├── http.rs                 # ApiClient + response helpers
-│   ├── metaweblog.rs           # MetaWeblog XML-RPC over ApiClient
 │   ├── write_guard.rs          # --dry-run printer + --yes check
 │   ├── urls.rs                 # API base URL constants
 │   ├── error.rs                # typed Error + exit codes
@@ -38,8 +37,9 @@ src/
 │   ├── command.rs
 │   ├── api.rs
 │   └── model.rs
-├── category/                   # MetaWeblog getCategories / wp.newCategory
-├── image/                      # MetaWeblog newMediaObject
+├── category/                   # write API category CRUD
+├── tag/                        # write API tag list
+├── image/                      # write API multipart image upload
 ├── ing/
 ├── post/
 ├── news/
@@ -48,43 +48,34 @@ src/
 
 ## Credentials
 
-Two independent secrets (do not interchange the tokens):
+One secret. Blog writes and public OpenAPI calls use the same PAT.
 
 | Kind | Env (wins) | File field in `~/.cnblogs/token` |
 |------|------------|-----------------------------------|
 | OpenAPI PAT | `CNBLOGS_TOKEN` | `token` |
-| MetaWeblog token | `CNBLOGS_METAWEBLOG_TOKEN` | `metaweblog_token` (optional) |
-| MetaWeblog username | `CNBLOGS_METAWEBLOG_USERNAME` | `metaweblog_username` (optional, not a secret) |
 | Blog app | `CNBLOGS_BLOG_APP` (fallback) | `blog_app` (preferred when non-empty) |
 | OpenAPI base URL | `CNBLOGS_OPENAPI_BASE_URL` (optional; default `https://api.cnblogs.com/api`) | — |
-| MetaWeblog base URL | `CNBLOGS_METAWEBLOG_BASE_URL` (optional; default `https://rpc.cnblogs.com/metaweblog`) | — |
+| Write API base URL | `CNBLOGS_WRITE_API_BASE_URL` (optional; default `https://write.cnblogs.com/api`) | — |
 
 Optional base URL overrides strip a trailing `/` and are intended for
-deterministic loopback integration tests. Dry-run `target` values use the same
-resolved bases. When either override is `http://…`, the HTTP client allows
-cleartext so fixtures can bind `127.0.0.1:0` without TLS.
+deterministic loopback integration tests. Set them only on the child process.
+Dry-run `target` values use the same resolved bases. When either override is
+`http://…`, the HTTP client allows cleartext so fixtures can bind
+`127.0.0.1:0` without TLS.
 
 - File/dir modes on Unix: `0600` / `0700` when creating or rewriting.
-- `user status` refreshes profile fields and **must not** clear stored secrets
-  or `metaweblog_username`. `user login` preserves `metaweblog_token` and
-  `metaweblog_username` when those flags are omitted. `--metaweblog-username`
-  may be set alone or with `--metaweblog-token` / the OpenAPI PAT.
-- The MetaWeblog XML-RPC **username** parameter is the login name, which is
-  often different from `blog_app` and from the OpenAPI display name. Resolution
-  for that parameter only: non-empty `CNBLOGS_METAWEBLOG_USERNAME`, else
-  non-empty cached `metaweblog_username`, else `blog_app`. The endpoint stays
-  `{metaweblog_base}/{blog_app}` (that path segment is the blog id). Dry-run
-  prints the resolved username and still redacts `password` as `***`.
-- `user status` (human and `--json`) includes `metaweblog_username` when that
-  name is configured. The field is omitted when it is not. Existing status
-  fields stay the same.
+- `user status` refreshes profile fields and must not clear `token`.
+- `user login <PAT>` writes that token. Unknown keys already in the file are
+  ignored on load (no `deny_unknown_fields`).
 - `user logout` clears the file only; env vars are untouched.
-- Missing credentials for a required operation → `Error::Auth` (exit `3`) and
-  name the env var / login flag to set.
+- Missing `CNBLOGS_TOKEN` for a required operation → `Error::Auth` (exit `3`).
+- Write API requests send `Authorization: Bearer <CNBLOGS_TOKEN>` and
+  `Authorization-Type: pat`. Dry-run redacts token material as `***` and does
+  not send a request.
 
-Do **not** add empty domain directories (`tag/`, `comment/`, …) until those
-commands exist. Comments stay as subcommands under `ing` / `post` until a
-real top-level `comment` command appears.
+Do **not** add empty domain directories until those commands exist. Comments
+stay as subcommands under `ing` / `post` until a real top-level `comment`
+command appears. `tag list` lives under `tag/`.
 
 `strings` helpers used only by闪存 live under `ing/`, not `shared/`.
 
@@ -111,49 +102,50 @@ lives in `auth/`, users still run `cnblogs user …`.
 
 `ApiClient` wraps `reqwest::Client` (the **only** place that builds one):
 
-- Bases: OpenAPI `https://api.cnblogs.com/api` (and blog-backend constants if
-  still needed). Domain `api` modules call through `ApiClient` only.
+- Bases: OpenAPI `https://api.cnblogs.com/api` and write API
+  `https://write.cnblogs.com/api`. Domain modules call through `ApiClient` only.
 - Auth headers when a token is present: `Authorization: Bearer …` and
-  `authorization-type: pat` (unchanged).
+  `Authorization-Type: pat`.
 - Default **connect** timeout: 10s; default **total request** timeout: 30s.
 - Per-request timeout override via `ApiRequestBuilder::timeout`.
-- Non-2xx mapping: `401`/`403` → `Error::Auth`, `404` → `Error::NotFound`,
-  else `Error::Api { status, message }`. Message prefers JSON `message` /
-  `Message`; otherwise the status reason phrase. Transport/timeout failures →
-  `Error::Api { status: None }`; body decode failures → `Error::Decode`.
+- Non-2xx mapping: `401`/`403` → `Error::Auth` (exit 3), `404` →
+  `Error::NotFound` (exit 4), other `4xx`/`5xx` → `Error::Api` (exit 5).
+  Message prefers JSON `message` / `Message`; otherwise the status reason
+  phrase. Transport/timeout failures → `Error::Io` (exit 6). JSON parse
+  failures → `Error::Decode` (exit 7).
 - **No automatic retries** (CLI is single-shot; writes are not idempotent).
-- MetaWeblog XML-RPC (`shared/metaweblog.rs`) reuses the same `reqwest::Client`
-  inside `ApiClient` (hand-serialized requests, `quick-xml` response parse).
-  Faults map auth-like codes/messages → `Error::Auth`, else `Error::Api`.
 - Write helpers (`shared/write_guard.rs`): `--dry-run` emits
   `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
   ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.
-  `post delete` checks `--dry-run` before `--yes`, matching `ing delete`.
-- `post create` / `update` / `delete` use MetaWeblog. Markdown files may start
-  with a **YAML subset** front matter (`---` … `---`): only `title`,
-  `categories`, `tags`, `draft` (strings / string lists / bool). No nested
-  maps, numbers-as-numbers, or full YAML. CLI `--title` / `--category` /
-  `--tag` / `--draft`|`--publish` override front matter. **Create** defaults
-  to draft (`publish=false`) unless `--publish` (or `draft: false` in FM).
-  **Update** keeps the server publish status when unspecified: it calls
-  `metaWeblog.getPost` and reads `post_status` / `publish`-like fields; if
-  those are missing, Usage exit `2` asks for `--draft` or `--publish`. Dry-run
-  never calls `getPost`; unspecified publish is emitted as `"unchanged"`.
-  Bodies are sent with category `[Markdown]`. Path `-` reads Markdown from
-  stdin. `post list --include-drafts` uses `metaWeblog.getRecentPosts`;
-  `post show --full` uses `metaWeblog.getPost` (draft-capable reads with
-  metadata). Default `post list` / `post show` stay on OpenAPI.
+  Deletes check `--dry-run` before `--yes`.
+- `post create` / `update` / `delete` use `POST /posts` and `DELETE /posts/{id}`
+  on the write API. Create sends `id: -1`, `isMarkdown: true`, `postType: 1`,
+  `isDraft: !publish`. Markdown files may start with a **YAML subset** front
+  matter (`---` … `---`): only `title`, `categories`, `tags`, `draft`. CLI
+  `--title` / `--category` / `--category-id` / `--tag` / `--draft`|`--publish`
+  override front matter. **Create** defaults to draft unless `--publish` (or
+  `draft: false` in front matter). **Update** `GET /posts/{id}` first so omitted
+  fields stay (body when only metadata changes; publish status when neither
+  flag nor front matter sets it), then `POST /posts` with that id. Category
+  names resolve via `GET /v2/blog-category-types/1/categories`. Dry-run skips
+  that lookup and shows names in `categoryNames`. Path `-` reads stdin.
+  `post list <blog>` stays on OpenAPI. `post list` with no blog name, or
+  `--include-drafts` / `--category-id` / `--search`, uses
+  `GET /posts/list?t=1&p=&s=&search=&cid=`. `post show --full` uses
+  `GET /posts/{id}` (`blogPost` raw Markdown plus `myConfig`). Default
+  `post show` and `--comments` stay on OpenAPI.
   `GET /api/blogposts/{id}/body` may return HTTP 200 with an empty body or
   JSON `null` for a missing id; `post show` maps that to `Error::NotFound`
   (`post {id} not found`, exit 4), not `Error::Decode`.
-  `post show --comments` lists OpenAPI comments (same as `post comment list`).
-- `category list` / `create` use MetaWeblog (`getCategories` / `wp.newCategory`).
-  List **omits system markers** such as `[Markdown]` and `[发布至博客园首页]`
-  (post flags, not user categories). Create accepts `--dry-run`.
-- `image upload` uses `metaWeblog.newMediaObject` with per-request timeout
-  **120s**, client-side max **10 MiB** (community-reported Cnblogs cap), and
-  MIME from extension only (`png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`). Dry-run
-  does not embed base64; `bits` is `"<N bytes>"`.
+- `category list` is `GET /v2/blog-category-types/1/categories` (`--site` is
+  `GET /category/site`). `category create` is `POST /category/blog/1`.
+  `category update` fetches the current category and `PUT /category/blog/{id}`
+  so the id is preserved. `category delete` is `DELETE /category/blog/{id}`.
+- `tag list` is `GET /tags/list` (id, name, use counts).
+- `image upload` is `POST /posts/body/images` multipart field `image`,
+  per-request timeout **120s**, client-side max **10 MiB**, MIME from
+  extension (`png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`). Dry-run reports file name,
+  MIME, and size, not the bytes.
 - `post comment list` / `create` use OpenAPI
   (`GET`/`POST /api/blogs/{blogApp}/posts/{postId}/comments`). `--name`
   selects `blog_app` (else cache / `CNBLOGS_BLOG_APP`). Create supports
@@ -177,7 +169,7 @@ lives in `auth/`, users still run `cnblogs user …`.
 | Auth | 3 |
 | Not found | 4 |
 | Other API / business | 5 |
-| I/O (token file, home dir, …) | 6 |
+| I/O (token file, home dir, transport/timeout, …) | 6 |
 | Decode (JSON / HTML / time) | 7 |
 | Panic (unwind; see `Cargo.toml`) | 101 |
 
@@ -225,8 +217,8 @@ Human `post show` prints plain Markdown text from `html_to_markdown` (no
 | 5 | `refactor!: drop termimad from post show` | Human show is plain Markdown; clap `--json` usage errors |
 | 6 | `chore: drop anyhow` | Dependency cleanup only |
 
-Auth / feature series (after the layout series above): credential resolution
-landed first; next is MetaWeblog client + dry-run/`--yes` guards, then post
-CRUD and related commands.
+Blog management uses `https://write.cnblogs.com/api` and `CNBLOGS_TOKEN`.
+Public reads of another user's blog stay on the OpenAPI where this document
+says so.
 
 Do not merge or edit the open release-plz release PR as part of this series.

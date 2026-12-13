@@ -1,18 +1,18 @@
 //! Resolved API base URLs.
 //!
 //! Defaults match production Cnblogs hosts. Integration tests override via
-//! `CNBLOGS_OPENAPI_BASE_URL` / `CNBLOGS_METAWEBLOG_BASE_URL` (subprocess env
+//! `CNBLOGS_OPENAPI_BASE_URL` / `CNBLOGS_WRITE_API_BASE_URL` (subprocess env
 //! only; the binary never mutates process-global environment).
 
 /// Default `OpenAPI` base (`…/api`).
 pub(crate) const DEFAULT_OPENAPI: &str = "https://api.cnblogs.com/api";
-/// Default `MetaWeblog` XML-RPC base (`/{blogApp}` appended by callers).
-pub(crate) const DEFAULT_METAWEBLOG: &str = "https://rpc.cnblogs.com/metaweblog";
+/// Default write / blog-management API base.
+pub(crate) const DEFAULT_WRITE_API: &str = "https://write.cnblogs.com/api";
 
 /// Env override for the `OpenAPI` base URL (trailing slash stripped).
 pub(crate) const ENV_OPENAPI_BASE_URL: &str = "CNBLOGS_OPENAPI_BASE_URL";
-/// Env override for the `MetaWeblog` base URL (trailing slash stripped).
-pub(crate) const ENV_METAWEBLOG_BASE_URL: &str = "CNBLOGS_METAWEBLOG_BASE_URL";
+/// Env override for the write API base URL (trailing slash stripped).
+pub(crate) const ENV_WRITE_API_BASE_URL: &str = "CNBLOGS_WRITE_API_BASE_URL";
 
 pub(crate) const BLOG_BACKEND: &str = "https://i.cnblogs.com/api";
 pub(crate) const OAUTH: &str = "https://oauth.cnblogs.com";
@@ -41,9 +41,16 @@ pub(crate) fn openapi_base() -> String {
     env_or_default(ENV_OPENAPI_BASE_URL, DEFAULT_OPENAPI)
 }
 
-/// Resolved `MetaWeblog` base (`DEFAULT_METAWEBLOG` or `CNBLOGS_METAWEBLOG_BASE_URL`).
-pub(crate) fn metaweblog_base() -> String {
-    env_or_default(ENV_METAWEBLOG_BASE_URL, DEFAULT_METAWEBLOG)
+/// Resolved write API base (`DEFAULT_WRITE_API` or `CNBLOGS_WRITE_API_BASE_URL`).
+pub(crate) fn write_api_base() -> String {
+    env_or_default(ENV_WRITE_API_BASE_URL, DEFAULT_WRITE_API)
+}
+
+/// Join a path onto the write API base (`path` may omit the leading `/`).
+pub(crate) fn write_url(path: &str) -> String {
+    let base = write_api_base();
+    let trimmed = path.trim_start_matches('/');
+    format!("{base}/{trimmed}")
 }
 
 /// Whether the shared HTTP client should refuse cleartext (`https_only`).
@@ -51,7 +58,7 @@ pub(crate) fn metaweblog_base() -> String {
 /// False when either resolved base is `http://` so loopback integration tests
 /// can speak plain HTTP without changing production defaults.
 pub(crate) fn https_only() -> bool {
-    openapi_base().starts_with("https://") && metaweblog_base().starts_with("https://")
+    openapi_base().starts_with("https://") && write_api_base().starts_with("https://")
 }
 
 pub(crate) fn user_url() -> String {
@@ -90,7 +97,7 @@ mod tests {
             "http://127.0.0.1:9/api"
         );
         assert_eq!(normalize_base("  ", DEFAULT_OPENAPI), DEFAULT_OPENAPI);
-        assert_eq!(normalize_base("", DEFAULT_METAWEBLOG), DEFAULT_METAWEBLOG);
+        assert_eq!(normalize_base("", DEFAULT_WRITE_API), DEFAULT_WRITE_API);
     }
 
     #[test]
@@ -98,9 +105,10 @@ mod tests {
         // Without overrides in this process, resolvers return production defaults.
         // Integration tests set overrides only on the `cnblogs` child process.
         assert!(DEFAULT_OPENAPI.starts_with("https://"));
-        assert!(DEFAULT_METAWEBLOG.starts_with("https://"));
+        assert!(DEFAULT_WRITE_API.starts_with("https://"));
         assert_eq!(openapi_base(), DEFAULT_OPENAPI);
-        assert_eq!(metaweblog_base(), DEFAULT_METAWEBLOG);
+        assert_eq!(write_api_base(), DEFAULT_WRITE_API);
+        assert_eq!(write_url("posts/1"), format!("{DEFAULT_WRITE_API}/posts/1"));
         assert!(https_only());
     }
 

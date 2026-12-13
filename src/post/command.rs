@@ -13,11 +13,11 @@ pub(crate) struct PostCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum PostAction {
-    /// Create a post from a local Markdown file (`MetaWeblog`; default draft).
+    /// Create a post from a local Markdown file (default draft).
     Create(CreateArgs),
-    /// Update an existing post from a local Markdown file (`MetaWeblog`; keeps publish status unless flagged).
+    /// Update an existing post (keeps omitted fields and publish status unless flagged).
     Update(UpdateArgs),
-    /// Delete a post (`MetaWeblog`; requires `--yes`).
+    /// Delete a post (requires `--yes` unless `--dry-run`).
     Delete(DeleteArgs),
     List(ListArgs),
     /// List or create post comments (`OpenAPI`).
@@ -90,9 +90,13 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "title", value_parser = NonEmptyStringValueParser::new())]
     pub(crate) title: Option<String>,
 
-    /// Category name; repeatable (overrides front matter `categories` when any given)
+    /// Category name; repeatable (overrides front matter `categories` when any category flag is given)
     #[arg(long = "category", value_parser = NonEmptyStringValueParser::new())]
     pub(crate) category: Vec<String>,
+
+    /// Category id; repeatable (overrides front matter `categories` when any category flag is given)
+    #[arg(long = "category-id", value_parser = validate_non_zero_id)]
+    pub(crate) category_id: Vec<u64>,
 
     /// Tag name; repeatable (overrides front matter `tags` when any given)
     #[arg(long = "tag", value_parser = NonEmptyStringValueParser::new())]
@@ -106,7 +110,7 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "publish", conflicts_with = "draft")]
     pub(crate) publish: bool,
 
-    /// Print the `MetaWeblog` request without sending it
+    /// Print the write-API request without sending it
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }
@@ -124,8 +128,9 @@ pub(crate) struct UpdateArgs {
     /// Post id to update
     #[clap(value_parser = validate_non_zero_id)]
     pub(crate) id: u64,
-    /// Local Markdown file, or `-` to read from stdin (optional YAML-subset front matter)
-    pub(crate) file: PathBuf,
+    /// Local Markdown file, or `-` to read from stdin (optional YAML-subset front matter).
+    /// Omit to change only metadata or publish flags.
+    pub(crate) file: Option<PathBuf>,
     #[command(flatten)]
     pub(crate) flags: MarkdownWriteFlags,
 }
@@ -138,12 +143,13 @@ pub(crate) struct DeleteArgs {
     /// Required confirmation for delete
     #[arg(long = "yes")]
     pub(crate) yes: bool,
-    /// Print the `MetaWeblog` request without sending it
+    /// Print the delete request without sending it (`--dry-run` is checked before `--yes`)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }
 
-/// List posts (`OpenAPI`), or recent posts including drafts (`MetaWeblog`).
+/// List posts. A blog name lists that blog's public posts on `OpenAPI`.
+/// No name, or `--include-drafts` / `--category-id` / `--search`, uses the write API.
 #[derive(Debug, Args, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ListArgs {
@@ -152,22 +158,31 @@ pub(crate) struct ListArgs {
     #[serde(skip)]
     pub(crate) name: Option<String>,
 
-    /// Page index (1-based; `OpenAPI` list only)
+    /// Page index (1-based)
     #[arg(long = "page-index", default_value_t = 1)]
     pub(crate) page_index: u64,
 
-    /// Page size / recent count (default 10). With `--include-drafts`, maps to
-    /// `metaWeblog.getRecentPosts` `numberOfPosts`.
+    /// Page size (default 10)
     #[arg(long = "page-size", default_value_t = 10)]
     pub(crate) page_size: u64,
 
-    /// Include drafts via `metaWeblog.getRecentPosts` (requires a `MetaWeblog` token)
+    /// Include drafts via the write API (`GET /posts/list`)
     #[arg(long = "include-drafts")]
     #[serde(skip)]
     pub(crate) include_drafts: bool,
+
+    /// Filter the authenticated write-API list by category id
+    #[arg(long = "category-id", value_parser = validate_non_zero_id)]
+    #[serde(skip)]
+    pub(crate) category_id: Option<u64>,
+
+    /// Search the authenticated write-API list
+    #[arg(long = "search", value_parser = NonEmptyStringValueParser::new())]
+    #[serde(skip)]
+    pub(crate) search: Option<String>,
 }
 
-/// Show a post body (`OpenAPI`), full `MetaWeblog` metadata, or comments.
+/// Show a post body (`OpenAPI`), full write-API metadata, or comments.
 #[derive(Debug, Args, Serialize)]
 pub(crate) struct ShowArgs {
     /// Post id
@@ -185,7 +200,7 @@ pub(crate) struct ShowArgs {
     #[arg(long, short = 'c', default_value_t = false, conflicts_with = "full")]
     pub(crate) comments: bool,
 
-    /// Full metadata + Markdown via `metaWeblog.getPost` (includes drafts)
+    /// Full metadata + raw Markdown via `GET /posts/{id}` on the write API (includes drafts)
     #[serde(skip)]
     #[arg(long = "full", conflicts_with = "comments")]
     pub(crate) full: bool,

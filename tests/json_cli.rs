@@ -24,9 +24,8 @@ fn json_status_unauthenticated_is_authenticated_false() {
         .args(["--json", "user", "status"])
         .env("HOME", &home)
         .env_remove("CNBLOGS_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_USERNAME")
         .env_remove("CNBLOGS_BLOG_APP")
+        .env_remove("CNBLOGS_WRITE_API_BASE_URL")
         .output()
         .expect("spawn cnblogs");
 
@@ -60,9 +59,8 @@ fn post_delete_without_yes_is_usage_exit_2() {
         .args(["--json", "post", "delete", "1"])
         .env("HOME", &home)
         .env_remove("CNBLOGS_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_USERNAME")
         .env_remove("CNBLOGS_BLOG_APP")
+        .env_remove("CNBLOGS_WRITE_API_BASE_URL")
         .output()
         .expect("spawn cnblogs");
 
@@ -96,9 +94,8 @@ fn ing_delete_without_yes_is_usage_exit_2() {
         .args(["--json", "ing", "delete", "1"])
         .env("HOME", &home)
         .env_remove("CNBLOGS_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
-        .env_remove("CNBLOGS_METAWEBLOG_USERNAME")
         .env_remove("CNBLOGS_BLOG_APP")
+        .env_remove("CNBLOGS_WRITE_API_BASE_URL")
         .output()
         .expect("spawn cnblogs");
 

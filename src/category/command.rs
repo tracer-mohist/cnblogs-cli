@@ -1,5 +1,7 @@
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
 
+use crate::cli::validate_non_zero_id;
+
 #[derive(Debug, Args)]
 pub(crate) struct CategoryCommand {
     #[clap(subcommand)]
@@ -8,22 +10,102 @@ pub(crate) struct CategoryCommand {
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum CategoryAction {
-    /// List categories (`metaWeblog.getCategories`; system markers like `[Markdown]` omitted).
+    /// List blog categories (`GET /v2/blog-category-types/1/categories`).
     List(ListArgs),
-    /// Create a category (`wp.newCategory`).
+    /// Create a category (`POST /category/blog/1`).
     Create(CreateArgs),
+    /// Update a category (`PUT /category/blog/{id}`).
+    Update(UpdateArgs),
+    /// Delete a category (`DELETE /category/blog/{id}`; requires `--yes`).
+    Delete(DeleteArgs),
 }
 
 #[derive(Debug, Args)]
-pub(crate) struct ListArgs;
+pub(crate) struct ListArgs {
+    /// List site preset categories (`GET /category/site`) instead of blog categories
+    #[arg(long = "site")]
+    pub(crate) site: bool,
+}
 
 #[derive(Debug, Args)]
 pub(crate) struct CreateArgs {
-    /// Category name as sent to `MetaWeblog` (`name` field)
+    /// Category title
     #[arg(value_parser = NonEmptyStringValueParser::new())]
-    pub(crate) name: String,
+    pub(crate) title: String,
 
-    /// Print the `MetaWeblog` request without sending it
+    /// Category description (default empty)
+    #[arg(long = "description", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) description: Option<String>,
+
+    /// Create the category hidden (`visible: false`)
+    #[arg(long = "hidden")]
+    pub(crate) hidden: bool,
+
+    /// Print the request without sending it
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct UpdateArgs {
+    /// Category id
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+
+    /// New title
+    #[arg(long = "title", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) title: Option<String>,
+
+    /// New description
+    #[arg(long = "description")]
+    pub(crate) description: Option<String>,
+
+    /// Visibility (`true` or `false`)
+    #[arg(long = "visible", value_parser = parse_bool_arg)]
+    pub(crate) visible: Option<bool>,
+
+    /// Sort order
+    #[arg(long = "order", value_parser = parse_i64_arg)]
+    pub(crate) order: Option<i64>,
+
+    /// Print the resolved payload without sending it
+    #[arg(long = "dry-run")]
+    pub(crate) dry_run: bool,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct DeleteArgs {
+    /// Category id
+    #[clap(value_parser = validate_non_zero_id)]
+    pub(crate) id: u64,
+
+    /// Required confirmation for delete
+    #[arg(long = "yes")]
+    pub(crate) yes: bool,
+
+    /// Print the request without sending it
+    #[arg(long = "dry-run")]
+    pub(crate) dry_run: bool,
+}
+
+fn parse_bool_arg(raw: &str) -> Result<bool, String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" => Ok(true),
+        "false" | "0" => Ok(false),
+        _ => Err("expected true or false".to_owned()),
+    }
+}
+
+fn parse_i64_arg(raw: &str) -> Result<i64, String> {
+    raw.parse::<i64>()
+        .map_err(|_err| format!("'{raw}' is not an integer"))
+}
+
+impl UpdateArgs {
+    pub(crate) const fn has_change(&self) -> bool {
+        self.title.is_some()
+            || self.description.is_some()
+            || self.visible.is_some()
+            || self.order.is_some()
+    }
 }

@@ -102,7 +102,6 @@ fn is_secret_key(key: &str) -> bool {
             | "passwd"
             | "secret"
             | "authorization"
-            | "metaweblog_token"
             | "pat"
             | "bits"
             | "api_key"
@@ -133,7 +132,7 @@ mod tests {
             "username": "ada",
             "password": "s3cret",
             "token": "pat-value",
-            "nested": { "metaweblog_token": "mw", "title": "hi" },
+            "nested": { "api_key": "mw", "title": "hi" },
             "params": ["ada", "s3cret", "visible"]
         });
         let report = DryRunReport::new("POST", "https://example.test", body, &["s3cret"]);
@@ -141,7 +140,7 @@ mod tests {
         assert_eq!(report.method, "POST");
         assert_eq!(report.body["password"], REDACTED);
         assert_eq!(report.body["token"], REDACTED);
-        assert_eq!(report.body["nested"]["metaweblog_token"], REDACTED);
+        assert_eq!(report.body["nested"]["api_key"], REDACTED);
         assert_eq!(report.body["nested"]["title"], "hi");
         assert_eq!(report.body["params"][0], "ada");
         assert_eq!(report.body["params"][1], REDACTED);
@@ -159,8 +158,8 @@ mod tests {
         // Constructing a report never touches the network; this guards the contract
         // that dry-run paths stop at emit_dry_run / DryRunReport::new.
         let report = DryRunReport::new(
-            "metaWeblog.newPost",
-            "https://rpc.cnblogs.com/metaweblog/ada",
+            "POST",
+            "https://write.cnblogs.com/api/posts",
             serde_json::json!({"password": "x", "title": "t"}),
             &[],
         );

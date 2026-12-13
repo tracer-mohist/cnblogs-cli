@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,7 +27,6 @@ use tokio::task::JoinHandle;
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const OPENAPI_TOKEN: &str = "test-openapi-pat-secret";
-pub(crate) const METAWEBLOG_TOKEN: &str = "test-metaweblog-secret";
 pub(crate) const BLOG_APP: &str = "ada";
 
 /// Unique per-test temp directory used as `HOME` for the child CLI.
@@ -59,10 +58,6 @@ pub(crate) struct CapturedRequest {
 }
 
 impl CapturedRequest {
-    pub(crate) fn body_utf8(&self) -> &str {
-        std::str::from_utf8(&self.body).unwrap_or("")
-    }
-
     pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -87,14 +82,6 @@ impl MockResponse {
         }
     }
 
-    pub(crate) fn xml(status: u16, body: impl AsRef<[u8]>) -> Self {
-        Self {
-            status,
-            content_type: "text/xml; charset=utf-8".into(),
-            body: body.as_ref().to_vec(),
-        }
-    }
-
     pub(crate) fn text(status: u16, body: impl AsRef<[u8]>) -> Self {
         Self {
             status,
@@ -108,7 +95,7 @@ pub(crate) type RequestHandler = Arc<dyn Fn(&CapturedRequest) -> MockResponse + 
 
 pub(crate) struct LoopbackServer {
     pub(crate) openapi_base: String,
-    pub(crate) metaweblog_base: String,
+    pub(crate) write_api_base: String,
     requests: Arc<Mutex<Vec<CapturedRequest>>>,
     task: JoinHandle<()>,
 }
@@ -143,7 +130,7 @@ impl LoopbackServer {
 
         Self {
             openapi_base: format!("http://{addr}/api"),
-            metaweblog_base: format!("http://{addr}/metaweblog"),
+            write_api_base: format!("http://{addr}/write"),
             requests,
             task,
         }
@@ -254,7 +241,6 @@ pub(crate) struct CliOutput {
     pub(crate) status: Option<i32>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
-    pub(crate) raw: Output,
 }
 
 impl CliOutput {
@@ -278,14 +264,7 @@ impl CliOutput {
 
     pub(crate) fn assert_no_secret_leak(&self) {
         let combined = format!("{}{}", self.stdout, self.stderr);
-        assert!(
-            !combined.contains(OPENAPI_TOKEN),
-            "OpenAPI token leaked in output"
-        );
-        assert!(
-            !combined.contains(METAWEBLOG_TOKEN),
-            "MetaWeblog token leaked in output"
-        );
+        assert!(!combined.contains(OPENAPI_TOKEN), "token leaked in output");
     }
 }
 
@@ -293,12 +272,11 @@ pub(crate) struct CliCommand {
     args: Vec<String>,
     home: PathBuf,
     openapi_base: Option<String>,
-    metaweblog_base: Option<String>,
+    write_api_base: Option<String>,
     token: Option<String>,
-    metaweblog_token: Option<String>,
-    metaweblog_username: Option<String>,
     blog_app: Option<String>,
     stdin: Option<Vec<u8>>,
+    seed_legacy_cache: bool,
 }
 
 impl CliCommand {
@@ -307,18 +285,12 @@ impl CliCommand {
             args: args.iter().map(|s| (*s).to_owned()).collect(),
             home: temp_home(),
             openapi_base: None,
-            metaweblog_base: None,
+            write_api_base: None,
             token: Some(OPENAPI_TOKEN.to_owned()),
-            metaweblog_token: Some(METAWEBLOG_TOKEN.to_owned()),
-            metaweblog_username: None,
             blog_app: Some(BLOG_APP.to_owned()),
             stdin: None,
+            seed_legacy_cache: false,
         }
-    }
-
-    pub(crate) fn metaweblog_username(mut self, name: impl Into<String>) -> Self {
-        self.metaweblog_username = Some(name.into());
-        self
     }
 
     pub(crate) fn openapi_base(mut self, base: impl Into<String>) -> Self {
@@ -326,24 +298,25 @@ impl CliCommand {
         self
     }
 
-    pub(crate) fn metaweblog_base(mut self, base: impl Into<String>) -> Self {
-        self.metaweblog_base = Some(base.into());
+    pub(crate) fn write_api_base(mut self, base: impl Into<String>) -> Self {
+        self.write_api_base = Some(base.into());
         self
     }
 
     pub(crate) fn no_credentials(mut self) -> Self {
         self.token = None;
-        self.metaweblog_token = None;
         self.blog_app = None;
         self
     }
 
-    pub(crate) fn openapi_only(mut self) -> Self {
-        self.metaweblog_token = None;
+    /// Keep call sites that only need the `OpenAPI` token readable.
+    pub(crate) fn openapi_only(self) -> Self {
         self
     }
 
-    pub(crate) fn metaweblog_only(mut self) -> Self {
+    /// Write a credential file that includes unknown legacy keys.
+    pub(crate) fn legacy_cache(mut self) -> Self {
+        self.seed_legacy_cache = true;
         self.token = None;
         self
     }
@@ -369,20 +342,22 @@ impl CliCommand {
         cmd.args(&self.args)
             .env("HOME", &self.home)
             .env_remove("CNBLOGS_TOKEN")
-            .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
-            .env_remove("CNBLOGS_METAWEBLOG_USERNAME")
             .env_remove("CNBLOGS_BLOG_APP")
             .env_remove("CNBLOGS_OPENAPI_BASE_URL")
-            .env_remove("CNBLOGS_METAWEBLOG_BASE_URL");
+            .env_remove("CNBLOGS_WRITE_API_BASE_URL");
+
+        if self.seed_legacy_cache {
+            let dir = self.home.join(".cnblogs");
+            std::fs::create_dir_all(&dir).expect("legacy cache dir");
+            std::fs::write(
+                dir.join("token"),
+                br#"{"id":1,"blog_id":2,"blog_app":"ada","username":"Ada","token":"file-token","legacy_token":"old-secret","legacy_username":"old-name"}"#,
+            )
+            .expect("legacy cache file");
+        }
 
         if let Some(token) = &self.token {
             cmd.env("CNBLOGS_TOKEN", token);
-        }
-        if let Some(token) = &self.metaweblog_token {
-            cmd.env("CNBLOGS_METAWEBLOG_TOKEN", token);
-        }
-        if let Some(name) = &self.metaweblog_username {
-            cmd.env("CNBLOGS_METAWEBLOG_USERNAME", name);
         }
         if let Some(app) = &self.blog_app {
             cmd.env("CNBLOGS_BLOG_APP", app);
@@ -390,8 +365,8 @@ impl CliCommand {
         if let Some(base) = &self.openapi_base {
             cmd.env("CNBLOGS_OPENAPI_BASE_URL", base);
         }
-        if let Some(base) = &self.metaweblog_base {
-            cmd.env("CNBLOGS_METAWEBLOG_BASE_URL", base);
+        if let Some(base) = &self.write_api_base {
+            cmd.env("CNBLOGS_WRITE_API_BASE_URL", base);
         }
 
         let output = if let Some(stdin) = &self.stdin {
@@ -414,7 +389,6 @@ impl CliCommand {
             status: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-            raw: output,
         };
         remove_home(&self.home);
         result
@@ -487,76 +461,6 @@ pub(crate) fn ing_created_json() -> String {
         "Icons": ""
     })
     .to_string()
-}
-
-pub(crate) fn xml_ok_string(value: &str) -> String {
-    format!(
-        r#"<?xml version="1.0"?><methodResponse><params><param><value><string>{value}</string></value></param></params></methodResponse>"#
-    )
-}
-
-pub(crate) fn xml_ok_array_of_posts() -> String {
-    r#"<?xml version="1.0"?><methodResponse><params><param><value><array><data><value><struct>
-<member><name>postid</name><value><string>42</string></value></member>
-<member><name>title</name><value><string>Draft</string></value></member>
-<member><name>description</name><value><string># Hi</string></value></member>
-<member><name>categories</name><value><array><data>
-<value><string>[Markdown]</string></value>
-<value><string>Rust</string></value>
-</data></array></value></member>
-<member><name>mt_keywords</name><value><string>cli</string></value></member>
-<member><name>dateCreated</name><value><dateTime.iso8601>20260122T18:35:49</dateTime.iso8601></value></member>
-<member><name>link</name><value><string>https://example.test/p/42</string></value></member>
-<member><name>post_status</name><value><string>draft</string></value></member>
-</struct></value></data></array></value></param></params></methodResponse>"#
-        .into()
-}
-
-pub(crate) fn xml_ok_get_post() -> String {
-    r#"<?xml version="1.0"?><methodResponse><params><param><value><struct>
-<member><name>postid</name><value><string>42</string></value></member>
-<member><name>title</name><value><string>Full</string></value></member>
-<member><name>description</name><value><string># Body</string></value></member>
-<member><name>categories</name><value><array><data>
-<value><string>[Markdown]</string></value>
-</data></array></value></member>
-<member><name>mt_keywords</name><value><string>tag</string></value></member>
-<member><name>dateCreated</name><value><dateTime.iso8601>20260122T18:35:49</dateTime.iso8601></value></member>
-<member><name>link</name><value><string>https://example.test/p/42</string></value></member>
-<member><name>post_status</name><value><string>publish</string></value></member>
-</struct></value></param></params></methodResponse>"#
-        .into()
-}
-
-pub(crate) fn xml_ok_categories() -> String {
-    r#"<?xml version="1.0"?><methodResponse><params><param><value><array><data>
-<value><struct>
-<member><name>title</name><value><string>Rust</string></value></member>
-<member><name>categoryid</name><value><string>3</string></value></member>
-<member><name>description</name><value><string>Rust</string></value></member>
-</struct></value>
-<value><struct>
-<member><name>title</name><value><string>[Markdown]</string></value></member>
-<member><name>categoryid</name><value><string>1</string></value></member>
-</struct></value>
-</data></array></value></param></params></methodResponse>"#
-        .into()
-}
-
-pub(crate) fn xml_ok_media_url() -> String {
-    r#"<?xml version="1.0"?><methodResponse><params><param><value><struct>
-<member><name>url</name><value><string>https://img.example/x.png</string></value></member>
-</struct></value></param></params></methodResponse>"#
-        .into()
-}
-
-pub(crate) fn xml_fault(code: i32, message: &str) -> String {
-    format!(
-        r#"<?xml version="1.0"?><methodResponse><fault><value><struct>
-<member><name>faultCode</name><value><int>{code}</int></value></member>
-<member><name>faultString</name><value><string>{message}</string></value></member>
-</struct></value></fault></methodResponse>"#
-    )
 }
 
 pub(crate) fn tiny_png_bytes() -> Vec<u8> {

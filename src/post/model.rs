@@ -73,30 +73,28 @@ pub(crate) struct PostShowJson {
     pub(crate) markdown: String,
 }
 
-/// JSON / display row for `post list --include-drafts` (`metaWeblog.getRecentPosts`).
+/// One row from the write API `GET /posts/list` `postList`.
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct MetaWeblogPostSummary {
+pub(crate) struct WritePostSummary {
     pub(crate) id: u64,
     pub(crate) title: String,
-    pub(crate) published: bool,
-    pub(crate) categories: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tags: Vec<String>,
+    pub(crate) url: String,
+    pub(crate) is_draft: bool,
+    pub(crate) is_published: bool,
+    pub(crate) is_markdown: bool,
+    pub(crate) access_permission: i64,
+    pub(crate) view_count: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(serialize_with = "serialize_opt_timestamp")]
-    pub(crate) date_created: Option<Timestamp>,
+    pub(crate) date_published: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) url: Option<String>,
+    pub(crate) date_updated: Option<String>,
 }
 
-impl MetaWeblogPostSummary {
+impl WritePostSummary {
     pub(crate) fn into_format(self) -> String {
-        let state = if self.published { "published" } else { "draft" };
-        let when = self
-            .date_created
-            .map_or_else(String::new, |ts| format!(" ({ts})"));
+        let state = if self.is_draft { "draft" } else { "published" };
         format!(
-            "[#{id}] [{state}] {title}{when}",
+            "[#{id}] [{state}] {title}",
             id = self.id.bright_green(),
             state = state.bright_cyan(),
             title = self.title.bold().bright_magenta(),
@@ -104,34 +102,58 @@ impl MetaWeblogPostSummary {
     }
 }
 
-/// JSON shape for `post show --full --json` (`metaWeblog.getPost`).
+/// Page wrapper for an authenticated write-API post list.
 #[derive(Debug, Clone, Serialize)]
-pub(crate) struct MetaWeblogPostFull {
-    pub(crate) id: u64,
-    pub(crate) title: String,
-    pub(crate) published: bool,
-    pub(crate) categories: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tags: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[serde(serialize_with = "serialize_opt_timestamp")]
-    pub(crate) date_created: Option<Timestamp>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) url: Option<String>,
-    pub(crate) markdown: String,
+pub(crate) struct WritePostPage {
+    pub(crate) items: Vec<WritePostSummary>,
+    pub(crate) page_index: u64,
+    pub(crate) page_size: u64,
+    pub(crate) total_count: u64,
 }
 
-impl MetaWeblogPostFull {
-    pub(crate) fn into_human(self) -> String {
-        let state = if self.published { "published" } else { "draft" };
+/// JSON shape for `post show --full` (`GET /posts/{id}` → `blogPost` + `myConfig`).
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct PostFullJson {
+    pub(crate) id: u64,
+    pub(crate) title: String,
+    pub(crate) url: String,
+    pub(crate) post_body: String,
+    pub(crate) category_ids: Vec<i64>,
+    pub(crate) tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) site_category_id: Option<i64>,
+    pub(crate) is_markdown: bool,
+    pub(crate) is_draft: bool,
+    pub(crate) access_permission: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) my_config: Option<MyConfigJson>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct MyConfigJson {
+    pub(crate) can_in_site_candidate: bool,
+    pub(crate) no_site_candidate_msg: String,
+    pub(crate) can_in_site_home: bool,
+    pub(crate) no_site_home_msg: String,
+}
+
+impl PostFullJson {
+    pub(crate) fn into_human(&self) -> String {
+        let state = if self.is_draft { "draft" } else { "published" };
         let mut head = format!(
             "id: {id}\ntitle: {title}\nstatus: {state}\n",
             id = self.id,
             title = self.title,
         );
-        if !self.categories.is_empty() {
-            head.push_str("categories: ");
-            head.push_str(&self.categories.join(", "));
+        if !self.category_ids.is_empty() {
+            let ids = self
+                .category_ids
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            head.push_str("category_ids: ");
+            head.push_str(&ids);
             head.push('\n');
         }
         if !self.tags.is_empty() {
@@ -139,39 +161,17 @@ impl MetaWeblogPostFull {
             head.push_str(&self.tags.join(", "));
             head.push('\n');
         }
-        if let Some(ts) = self.date_created {
-            head.push_str("date_created: ");
-            head.push_str(&ts.to_string());
-            head.push('\n');
-        }
-        if let Some(url) = &self.url {
+        if !self.url.is_empty() {
             head.push_str("url: ");
-            head.push_str(url);
+            head.push_str(&self.url);
             head.push('\n');
         }
         head.push('\n');
-        head.push_str(&self.markdown);
-        if !self.markdown.ends_with('\n') {
+        head.push_str(&self.post_body);
+        if !self.post_body.ends_with('\n') {
             head.push('\n');
         }
         head
-    }
-}
-
-#[expect(
-    clippy::ref_option,
-    reason = "serde serialize_with for Option fields passes &Option<T>"
-)]
-fn serialize_opt_timestamp<S>(
-    value: &Option<Timestamp>,
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    match value {
-        Some(instant) => crate::shared::rfc3339_or_naive::serialize(instant, serializer),
-        None => serializer.serialize_none(),
     }
 }
 
