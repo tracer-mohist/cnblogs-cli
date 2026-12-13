@@ -1,13 +1,16 @@
 # Delete Actions caches scoped to a closed pull request.
 # Official gh-cache pattern: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manage-caches
+#
+# Isolated from ci.yml concurrency — closing a PR must always clean up, even
+# when a check run for the same ref was cancelled.
 name: cache-cleanup
 
 on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: read
+# Deny by default; cleanup only needs to manage Actions caches.
+permissions: {}
 
 jobs:
   cleanup:
@@ -15,7 +18,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write
-      contents: read
     steps:
       - name: Delete pull-request caches
         env:
@@ -25,16 +27,54 @@ jobs:
           BRANCH: refs/pull/${{ github.event.pull_request.number }}/merge
         run: |
           set -euo pipefail
+
           echo "Listing caches for ${BRANCH}"
-          mapfile -t cache_ids < <(gh cache list --ref "${BRANCH}" --limit 100 --json id --jq '.[].id')
+          list_file="$(mktemp)"
+          # Encode the ref for the query string (slashes in refs/pull/N/merge).
+          ref_q="$(printf '%s' "${BRANCH}" | jq -sRr @uri)"
+          # Capture list failures explicitly — mapfile + process substitution
+          # would swallow a non-zero exit from gh.
+          if ! gh api --paginate \
+            -X GET \
+            "repos/${GH_REPO}/actions/caches?per_page=100&ref=${ref_q}" \
+            --jq '.actions_caches[].id' \
+            >"${list_file}"; then
+            echo "Failed to list Actions caches for ${BRANCH}" >&2
+            cat "${list_file}" >&2 || true
+            rm -f "${list_file}"
+            exit 1
+          fi
+
+          mapfile -t cache_ids < "${list_file}"
+          rm -f "${list_file}"
+
           if [[ ${#cache_ids[@]} -eq 0 ]]; then
             echo "No caches for ${BRANCH}"
             exit 0
           fi
-          # Do not fail the job if a single delete races with eviction.
-          set +e
+
           echo "Deleting ${#cache_ids[@]} cache(s)..."
+          failed=0
           for cache_id in "${cache_ids[@]}"; do
-            gh cache delete "${cache_id}"
+            [[ -n "${cache_id}" ]] || continue
+            err_file="$(mktemp)"
+            if gh cache delete "${cache_id}" 2>"${err_file}"; then
+              rm -f "${err_file}"
+              continue
+            fi
+            err="$(cat "${err_file}")"
+            rm -f "${err_file}"
+            # Tolerate concurrent eviction / already-absent caches only.
+            if printf '%s' "${err}" | grep -qiE 'HTTP 404|Not Found|not found|does not exist|already'; then
+              echo "Cache ${cache_id} already gone (concurrent eviction); continuing"
+              continue
+            fi
+            echo "Failed to delete cache ${cache_id}: ${err}" >&2
+            failed=1
           done
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "One or more cache deletes failed" >&2
+            exit 1
+          fi
           echo "Done"
