@@ -3,12 +3,12 @@
 # Tags created with GITHUB_TOKEN do not start a second workflow (see
 # https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs).
 # After release-plz-release pushes a v* tag, this same run continues to
-# prepare -> build -> publish via job outputs (no workflow_call, no PAT).
+# prepare -> build -> create-release -> upload-assets via job outputs
+# (no workflow_call, no PAT).
 #
 # Human `git push` of a v* tag, or workflow_dispatch with an existing tag,
-# skips the release-plz jobs and enters the same prepare -> build -> publish
-# path (republish/attach assets with --clobber; never deletes an existing
-# release or tag).
+# skips the release-plz jobs and enters the same publish DAG (republish /
+# attach assets with --clobber; never deletes an existing release or tag).
 name: release
 
 on:
@@ -28,11 +28,6 @@ on:
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
 permissions: {}
 
-concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
-  # Never cancel a publish run.
-  cancel-in-progress: false
-
 jobs:
   release-plz-pr:
     name: release-plz-pr
@@ -42,6 +37,10 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    # Serialize release-PR updates per branch; never cancel an in-flight update.
+    concurrency:
+      group: release-plz-pr-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -58,6 +57,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Intentionally no `needs: release-plz-pr`: the PR job only opens/updates a
+  # release PR branch; the release job tags what is already on main. They share
+  # no mutable git state on main, so parallel is correct and avoids delaying
+  # tagging behind PR API work.
   release-plz-release:
     name: release-plz-release
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tracer-mohist/cnblogs-cli' }}
@@ -65,6 +68,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    # One tagging attempt at a time across main pushes; never cancel mid-tag.
+    concurrency:
+      group: release-plz-release-${{ github.repository }}
+      cancel-in-progress: false
     outputs:
       releases_created: ${{ steps.release.outputs.releases_created }}
       tag: ${{ steps.tag.outputs.tag }}
@@ -111,6 +118,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # Serialize publish for the same tag / main-plz run; never cancel mid-publish.
+    concurrency:
+      group: release-publish-${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+      cancel-in-progress: false
     outputs:
       version: ${{ steps.verify.outputs.version }}
       tag: ${{ steps.verify.outputs.tag }}
@@ -207,13 +218,14 @@ jobs:
           path: ${{ steps.build.outputs.zip }}
           if-no-files-found: error
 
-  # Single publish job: all artifacts, one release create-or-reuse, then
-  # upload, then undraft. No per-target upload jobs (those ran without a
-  # checkout or --repo and failed: "fatal: not a git repository").
-  publish:
+  # Create (or reuse) the GitHub Release only after every matrix target succeeds.
+  # Run 47732273760 used per-target upload jobs without checkout/--repo and
+  # failed with `fatal: not a git repository`; create + upload are split here
+  # so assets attach only after the Release exists, always with --repo.
+  create-release:
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' }}
-    name: publish
+    name: create-release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -226,14 +238,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Download all archives
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: cnblogs-${{ needs.prepare.outputs.version }}-*
-          path: dist
-          merge-multiple: true
-
-      - name: Publish GitHub Release
+      - name: Create or reuse GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -241,18 +246,16 @@ jobs:
         run: |
           set -euo pipefail
 
-          shopt -s nullglob
-          zips=(dist/*.zip)
-          if [[ ${#zips[@]} -ne 5 ]]; then
-            printf 'Expected 5 zip archives under dist/, found %s:\n' "${#zips[@]}" >&2
-            find dist -type f -print >&2 || true
-            exit 1
-          fi
-
           version="${TAG#v}"
+          # Escape regex metacharacters in the SemVer so 1.0.0 does not match 1x0y0.
+          # sed pattern is single-quoted on purpose (literal class, not shell expand).
+          # shellcheck disable=SC2016
+          version_re="$(printf '%s' "${version}" | sed 's/[.[\*^$()+?{|]/\\&/g')"
           notes="$(mktemp)"
-          awk -v ver="${version}" '
-            $0 ~ "^## \\[" ver "\\]" { p=1; next }
+          # awk program is single-quoted on purpose so the shell does not expand it.
+          # shellcheck disable=SC2016
+          awk -v ver_re="${version_re}" '
+            $0 ~ "^## \\[" ver_re "\\]" { p=1; next }
             p && /^## \[/ { exit }
             p && /^\[[Uu]nreleased\]:/ { exit }
             p && /^\[[0-9]/ { exit }
@@ -274,6 +277,40 @@ jobs:
               --verify-tag
           fi
 
+  upload-assets:
+    needs: [prepare, build, create-release]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.create-release.result == 'success' }}
+    name: upload-assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download all archives
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: cnblogs-${{ needs.prepare.outputs.version }}-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload assets and undraft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          shopt -s nullglob
+          zips=(dist/*.zip)
+          if [[ ${#zips[@]} -ne 5 ]]; then
+            printf 'Expected 5 zip archives under dist/, found %s:\n' "${#zips[@]}" >&2
+            find dist -type f -print >&2 || true
+            exit 1
+          fi
+
+          # Always pass --repo: without a checkout, `gh` otherwise fails with
+          # `fatal: not a git repository` (see run 47732273760).
           gh release upload "${TAG}" "${zips[@]}" --repo "${GH_REPO}" --clobber
 
           draft="$(gh release view "${TAG}" --repo "${GH_REPO}" --json isDraft --jq .isDraft)"

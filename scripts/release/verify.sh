@@ -36,7 +36,11 @@ if [[ ! -f CHANGELOG.md ]]; then
 	exit 1
 fi
 
-if ! grep -Eq "^## \[${version}\]" CHANGELOG.md; then
+# Escape `.` (and other ERE metacharacters) so 1.0.0 does not match 1x0y0.
+# sed pattern is single-quoted on purpose (literal class, not shell expand).
+# shellcheck disable=SC2016
+version_re="$(printf '%s' "${version}" | sed 's/[.[\*^$()+?{|]/\\&/g')"
+if ! grep -Eq "^## \[${version_re}\]" CHANGELOG.md; then
 	printf '%s\n' "CHANGELOG.md has no '## [${version}]' section. Add it before releasing this version." >&2
 	exit 1
 fi

@@ -97,35 +97,38 @@ bash scripts/release/verify.sh v1.0.0
 
 ## Continuous integration
 
-Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml):
+Only three workflow files live under `.github/workflows/`: `ci.yml`,
+`cache-cleanup.yml`, and `release.yml`.
 
-- Runs on push and pull request to `main`, and on manual dispatch
-- The only required project check on PRs and branch pushes is the `check` job
-  (`mise run check`)
-- `mise-action` and `Swatinem/rust-cache` restore on every run; they **save only
-  on `main`**
-- Third-party Actions are pinned to full commit SHAs
+Workflow [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) has two jobs:
+
+- **`check`** — push to `main`, PRs targeting `main` (not on title-only
+  `edited`), and `workflow_dispatch`. Runs `mise run check` with mise + Rust
+  cache (save only on `main`). Job-level concurrency `ci-${{ github.ref }}`
+  with `cancel-in-progress: true` applies **only** to this job.
+- **`pr-title`** — Conventional Commit title check on
+  `opened` / `reopened` / `edited` / `synchronize` for any base branch (no
+  `branches: [main]` shrink). Permissions: `pull-requests: read` only; no
+  checkout. Title edits do not re-run `check`.
 
 Workflow [`.github/workflows/cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml)
 runs when a pull request is closed and deletes caches scoped to
-`refs/pull/<n>/merge` only (never `main`).
-
-Workflow [`.github/workflows/pr-title.yml`](../.github/workflows/pr-title.yml)
-checks that PR titles follow Conventional Commits (squash merge uses the title).
+`refs/pull/<n>/merge` only (never `main`). It paginates the Actions cache API,
+fails on list errors, tolerates only “already gone” deletes, and is isolated
+from `ci.yml` cancel-in-progress. Permissions: `actions: write` only.
 
 ## Release
 
 Versioning and publishing share one workflow
 ([`.github/workflows/release.yml`](../.github/workflows/release.yml)).
-release-plz and binary publish used to live in two files linked by
-`workflow_call`; that split is gone. Tags created with `GITHUB_TOKEN` do
-**not** start a second workflow
+Tags created with `GITHUB_TOKEN` do **not** start a second workflow
 ([`GITHUB_TOKEN` trigger rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)),
-so the same run continues from the tag job into build and publish through
+so the same run continues from the tag job into the publish DAG through
 [job outputs and `needs`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs).
 Each job has its own least-privilege
 [`permissions`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idpermissions);
-the workflow-level default is `permissions: {}`.
+the workflow-level default is `permissions: {}`. There is no `workflow_call`
+entry: in-workflow continuation replaced the old two-file hop.
 
 ```mermaid
 flowchart TD
@@ -134,29 +137,34 @@ flowchart TD
   plzRel -->|"tag created"| prepare
   dispatch["workflow_dispatch(tag) or push v* tag"] --> prepare
   prepare --> build["build matrix (5 targets)"]
-  build --> publish["publish (one job)"]
+  build --> createRel["create-release"]
+  createRel --> upload["upload-assets"]
 ```
 
-1. Feature PRs squash into `main`; the squash commit message is the PR title.
+1. Feature PRs squash into `main`; the squash commit message is the PR title
+   (enforced by `ci.yml` / `pr-title`).
 2. On push to `main`, `release-plz-pr` opens or updates a release PR that
    bumps `Cargo.toml` / `Cargo.lock` and prepends a Keep a Changelog section
-   (git-cliff defaults).
+   (git-cliff defaults). It runs **in parallel** with `release-plz-release`
+   (no `needs` between them: the PR job only touches a release branch; tagging
+   reads what is already on `main`).
 3. Maintainers review that diff (version, changelog grouping, date) and merge.
 4. On that merge, `release-plz-release` creates and pushes a `v*` tag
    (`git_only`, no crates.io publish, no GitHub Release from release-plz).
-5. If a tag was created, the **same run** continues: `prepare` verifies the
-   tag against `Cargo.toml` and CHANGELOG, `build` compiles five targets and
-   uploads artifacts, then a single `publish` job downloads every archive,
-   creates the GitHub Release as a **draft** (or reuses an existing release),
-   uploads all assets with `gh release upload --repo "$GITHUB_REPOSITORY"
-   --clobber`, and undrafts only after every asset is in place. `publish`
-   never deletes an existing release or tag.
+   Job concurrency `release-plz-release-${{ github.repository }}` with
+   `cancel-in-progress: false` prevents overlapping tags from concurrent
+   `main` pushes.
+5. If a tag was created, the **same run** continues:
+   `prepare` → `build` (five targets) → `create-release` → `upload-assets`.
+   `prepare` verifies tag / `Cargo.toml` / CHANGELOG (version dots escaped in
+   the section regex). `create-release` drafts or reuses the GitHub Release
+   only after every matrix target succeeds. `upload-assets` downloads all
+   zips, uploads with `gh release upload --repo … --clobber`, then undrafts.
+   Neither step deletes an existing release or tag.
 
 `workflow_dispatch` (input: an existing `v*` tag) and a human `git push` of a
-`v*` tag skip the release-plz jobs and enter the same
-`prepare` → `build` → `publish` path. That is how assets can be attached or
-replaced on an already-published release. `build` and `publish` also use
-`if: ${{ !cancelled() && needs.*.result == 'success' }}` so a skipped
+`v*` tag skip the release-plz jobs and enter the same publish DAG. Downstream
+jobs use `if: ${{ !cancelled() && needs.*.result == 'success' }}` so a skipped
 `release-plz-release` ancestor does not skip them (GitHub's default
 `success()` gate would).
 
@@ -173,7 +181,6 @@ Notes:
   PR if needed before merging.
 - Archive name stays `cnblogs-<version>-<target>.zip`. Release jobs do not use
   rust-cache.
-
 ### Package rename and `git_only`
 
 With `git_only = true`, release-plz finds the latest tag matching

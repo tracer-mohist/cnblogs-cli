@@ -1,4 +1,3 @@
-# No rule overrides. The previous self-repository ignore covered the
-# workflow_call from release-plz.yml into release.yml; those files are now
-# one workflow, so actionlint can validate the graph directly.
+# No rule overrides. release-plz and binary publish live in one release.yml;
+# actionlint validates that job graph directly (no workflow_call hop).
 rules: {}
