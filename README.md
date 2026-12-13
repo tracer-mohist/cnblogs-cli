@@ -69,6 +69,13 @@ cnblogs image upload ./shot.png                   # prints URL
 cnblogs post comment list 123 --page-size 20
 cnblogs post comment create 123 'thanks!' --dry-run
 cnblogs post comment create 123 'thanks!'
+
+cnblogs ing create 'hello' --is-private --dry-run
+cnblogs ing create 'hello' --is-private
+cnblogs ing replay --id 42 'nice' --dry-run
+cnblogs ing delete 42 --dry-run
+cnblogs ing delete 42 --yes
+cnblogs ing delete 42 --cid 7 --yes
 ```
 
 ## Docs

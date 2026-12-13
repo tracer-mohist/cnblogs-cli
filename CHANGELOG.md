@@ -15,11 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tags / published / dates / url + Markdown body).
 - `post create` / `post update` accept `-` as the Markdown path to read from
   stdin (front matter still supported).
+- `ing create` / `ing replay` / `ing delete` support `--dry-run` (no network;
+  secrets redacted). `ing delete` requires `--yes` unless dry-run.
 
 ### Fixed
 
 - `post show --comments` now lists comments via OpenAPI (was an unused
   placeholder flag).
+- `ing create --is-private` now sends `isPrivate: true` (was hard-coded
+  `false`).
+- CLI id validators and leftover Chinese/mixed help text in `cli` / `user` /
+  `ing` / `news` / `fav` command surfaces are English/ASCII.
 
 ## [1.0.0] - 2026-12-06
 

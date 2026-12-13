@@ -135,6 +135,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   selects `blog_app` (else cache / `CNBLOGS_BLOG_APP`). Create supports
   `--dry-run`. Hidden `post replay` remains as a deprecated alias of create
   (stderr warning; removed in the next minor). No comment delete.
+- `ing create` / `replay` / `delete` use OpenAPI statuses. Create honors
+  `--is-private` (`isPrivate` in the JSON body). All three support `--dry-run`;
+  `ing delete` requires `--yes` unless dry-run (status or `--cid` comment).
 
 ## Errors and exit codes
 

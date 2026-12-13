@@ -99,9 +99,14 @@ credentials for commands that need them → Auth (exit `3`) naming
 | `ing list` | Array of statuses (or details with comments) |
 | `ing show <id>` | One status, or status+`comments` when `--comments` |
 | `ing create …` | Created status object, or `{"id":null}` if API body empty |
+| `ing create --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` (`body.isPrivate` mirrors `--is-private`) |
 | `ing replay …` | `{"id":<status_id>}` |
-| `ing delete <id>` | `{"id":…,"deleted":true}` |
-| `ing delete <id> --cid <cid>` | `{"id":…,"comment_id":…,"deleted":true}` |
+| `ing replay --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` |
+| `ing delete <id> --yes` | `{"id":…,"deleted":true}` |
+| `ing delete <id> --cid <cid> --yes` | `{"id":…,"comment_id":…,"deleted":true}` |
+| `ing delete --dry-run` | `{"dry_run":true,"method":"DELETE","target","body"}` (status or comment URL; `--yes` not required) |
+
+Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 
 ```json
 [
