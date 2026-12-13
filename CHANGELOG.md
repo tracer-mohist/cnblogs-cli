@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.2.0...v2.0.0) - 2026-12-13
+
+### Added
+
+- [**breaking**] migrate to write.cnblogs.com API and remove MetaWeblog ([#37](https://github.com/tracer-mohist/cnblogs-cli/pull/37))
+
 ### Changed
 
 - Blog writes, category CRUD, tag list, draft-aware post list/show, and image
