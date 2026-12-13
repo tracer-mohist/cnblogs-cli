@@ -48,7 +48,10 @@ async fn handle_login(
     let mut cache = ctx.cache.clone();
 
     if let Some(pat) = token {
-        let client = ApiClient::new(Some(&pat))?;
+        let client = ApiClient::builder()
+            .token(Some(pat.as_str()))
+            .https_only(crate::shared::urls::https_only())
+            .build()?;
         let user = match api::user_info(&client).await {
             Ok(user) => user,
             Err(Error::Auth(_)) => {

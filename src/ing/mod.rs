@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::shared::context::Context;
 use crate::shared::error::Result;
 use crate::shared::json_out::{DeletedBody, DeletedCommentBody, IdBody};
-use crate::shared::urls::{COMMENTS_PATH, STATUS};
+use crate::shared::urls::{self, COMMENTS_PATH};
 use crate::shared::write_guard::{emit_dry_run, require_yes};
 
 use self::command::{
@@ -62,13 +62,14 @@ async fn handle_list_action(action: IngListArg, ctx: &mut Context) -> Result<()>
 
 async fn handle_delete_action(action: IngDelete, ctx: &mut Context) -> Result<()> {
     if action.dry_run {
+        let status_base = urls::status_url();
         let (target, body) = if let Some(cid) = action.comment_id {
             (
-                format!("{STATUS}{id}/{COMMENTS_PATH}/{cid}", id = action.id),
+                format!("{status_base}{id}/{COMMENTS_PATH}/{cid}", id = action.id),
                 json!({}),
             )
         } else {
-            (format!("{STATUS}{id}", id = action.id), json!({}))
+            (format!("{status_base}{id}", id = action.id), json!({}))
         };
         return emit_dry_run(&mut ctx.terminal, ctx.json, "DELETE", &target, body, &[]);
     }
@@ -107,7 +108,14 @@ async fn handle_create_action(action: IngContent, ctx: &mut Context) -> Result<(
     let body = action.to_json();
 
     if dry_run {
-        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", STATUS, body, &[]);
+        return emit_dry_run(
+            &mut ctx.terminal,
+            ctx.json,
+            "POST",
+            &urls::status_url(),
+            body,
+            &[],
+        );
     }
 
     let (status, created) = api::create_status(&ctx.client, body).await?;
@@ -123,7 +131,11 @@ async fn handle_create_action(action: IngContent, ctx: &mut Context) -> Result<(
 }
 
 async fn handle_replay_action(action: IngReplayContent, ctx: &mut Context) -> Result<()> {
-    let target = format!("{STATUS}{id}/{COMMENTS_PATH}", id = action.id);
+    let target = format!(
+        "{base}{id}/{COMMENTS_PATH}",
+        base = urls::status_url(),
+        id = action.id
+    );
     let body = json!({ "content": action.content });
 
     if action.dry_run {
@@ -179,10 +191,11 @@ mod tests {
             dry_run: true,
         }
         .to_json();
-        let report = DryRunReport::new("POST", STATUS, body, &[]);
+        let target = urls::status_url();
+        let report = DryRunReport::new("POST", &target, body, &[]);
         assert!(report.dry_run);
         assert_eq!(report.method, "POST");
-        assert_eq!(report.target, STATUS);
+        assert_eq!(report.target, target);
         assert_eq!(report.body["isPrivate"], true);
         assert_eq!(report.body["content"], "hello");
         assert_eq!(report.body["clientType"], 13);
@@ -190,20 +203,21 @@ mod tests {
 
     #[test]
     fn delete_dry_run_targets_status_and_comment() {
-        let status_target = format!("{STATUS}42");
+        let status_base = urls::status_url();
+        let status_target = format!("{status_base}42");
         let status_report = DryRunReport::new("DELETE", &status_target, json!({}), &[]);
         assert_eq!(status_report.method, "DELETE");
         assert_eq!(status_report.target, status_target);
         assert_eq!(status_report.body, json!({}));
 
-        let comment_target = format!("{STATUS}42/{COMMENTS_PATH}/7");
+        let comment_target = format!("{status_base}42/{COMMENTS_PATH}/7");
         let comment_report = DryRunReport::new("DELETE", &comment_target, json!({}), &[]);
         assert_eq!(comment_report.target, comment_target);
     }
 
     #[test]
     fn replay_dry_run_body_is_content_only() {
-        let target = format!("{STATUS}9/{COMMENTS_PATH}");
+        let target = format!("{}9/{COMMENTS_PATH}", urls::status_url());
         let body = json!({ "content": "nice" });
         let report = DryRunReport::new("POST", &target, body, &[]);
         assert_eq!(report.body["content"], "nice");

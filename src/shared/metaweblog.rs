@@ -81,9 +81,13 @@ impl<'a> MetaWeblogClient<'a> {
         Self { http }
     }
 
-    /// `https://rpc.cnblogs.com/metaweblog/{blog_app}`
+    /// `{metaweblog_base}/{blog_app}` (see [`urls::metaweblog_base`]).
     pub(crate) fn endpoint(blog_app: &str) -> String {
-        format!("{}/{}", urls::METAWEBLOG, blog_app.trim().trim_matches('/'))
+        format!(
+            "{}/{}",
+            urls::metaweblog_base(),
+            blog_app.trim().trim_matches('/')
+        )
     }
 
     /// Build the XML-RPC request body without sending it (for dry-run / tests).
