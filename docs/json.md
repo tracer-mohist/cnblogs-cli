@@ -22,6 +22,8 @@ use clap’s normal human output (not JSON).
 |---------|----------------|
 | `user login <token>` | `UserInfo` object |
 | `user login --metaweblog-token <T>` | `{"metaweblog_token_saved":true}` |
+| `user login --metaweblog-username <U>` | `{"metaweblog_username_saved":true}` |
+| `user login` with both MetaWeblog flags | `{"metaweblog_token_saved":true,"metaweblog_username_saved":true}` |
 | `user status` | Auth status object (below) |
 | `user token` | `{"token":"...","token_source":"env\|file"}` |
 | `user logout` | `{"logged_out":true}` (file cleared; env vars unchanged) |
@@ -30,7 +32,12 @@ use clap’s normal human output (not JSON).
 OpenAPI PAT resolution: `CNBLOGS_TOKEN` > `~/.cnblogs/token`. Missing OpenAPI
 credentials for commands that need them → Auth (exit `3`) naming
 `CNBLOGS_TOKEN`. MetaWeblog token: `CNBLOGS_METAWEBLOG_TOKEN` > file field
-`metaweblog_token`; blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`.
+`metaweblog_token`. MetaWeblog XML-RPC username (not a secret): non-empty
+`CNBLOGS_METAWEBLOG_USERNAME`, else non-empty file field `metaweblog_username`,
+else `blog_app`. The endpoint path stays `{metaweblog_base}/{blog_app}`.
+Blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`. Login flags that are omitted
+do not clear the stored token or username. `user status` adds
+`metaweblog_username` only when that name is configured.
 
 `user status` when authenticated (includes `UserInfo` fields, no secret):
 
@@ -54,6 +61,9 @@ credentials for commands that need them → Auth (exit `3`) naming
 }
 ```
 
+When a MetaWeblog username is configured, the same object also includes
+`"metaweblog_username":"login-name"`. Other fields are unchanged.
+
 `user status` when not authenticated (exit `0`):
 
 ```json
@@ -62,6 +72,9 @@ credentials for commands that need them → Auth (exit `3`) naming
   "token_source": "none"
 }
 ```
+
+Unauthenticated status also includes `metaweblog_username` when that name is
+configured, and omits it otherwise.
 
 `UserInfo` (login success):
 
@@ -140,6 +153,7 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 | `post create <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
 | `post update <id> <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
 | `post delete <id> --yes` | `{"id":…,"deleted":true}` |
+| `post delete <id> --dry-run` | `{"dry_run":true,"method":"blogger.deletePost","target","body"}` (`--yes` not required; `body.username` is the resolved XML-RPC username; `body.password` is `***`) |
 | `post comment list <id> …` | Array of comments (API has no `total_count`) |
 | `post comment create <id> <body> …` | `{"id":…}` when API returns an id; else `{"created":true}` |
 | `post comment create --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` |
@@ -149,8 +163,10 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 Create/update use MetaWeblog. **Create** defaults to draft (`published: false`)
 unless `--publish` (or front matter `draft: false`). **Update** keeps the
 existing publish status when unspecified (resolved via `getPost`); dry-run
-shows `body.publish` as `"unchanged"` in that case. Delete without `--yes` →
-Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
+shows `body.publish` as `"unchanged"` in that case. Delete without `--yes`
+and without `--dry-run` → Usage exit `2`. `--dry-run` is checked first, so
+`post delete --dry-run` succeeds without `--yes` and performs no request.
+Front matter is a YAML subset: `title`, `categories`, `tags`,
 `draft` only (see architecture docs). File path `-` reads Markdown from stdin.
 
 `post list` defaults to OpenAPI (published posts). `--include-drafts` switches
@@ -158,7 +174,9 @@ to `metaWeblog.getRecentPosts` (`--page-size` → `numberOfPosts`) so drafts
 created via MetaWeblog are visible. `post show --full` uses `metaWeblog.getPost`
 (works for drafts; HTML bodies are converted to Markdown unless `[Markdown]`).
 `post show --comments` lists comments via OpenAPI (same shape as
-`post comment list`).
+`post comment list`). Default `post show` reads `GET /api/blogposts/{id}/body`.
+HTTP 200 with an empty body or JSON `null` is a missing post: exit `4`,
+stdout empty, stderr `{"error":{"code":"not_found","message":"post {id} not found"}}`.
 
 `post comment *` uses OpenAPI. List returns a **JSON array** (not a `Page`
 object) because the comments endpoint has no `total_count`. Create may return

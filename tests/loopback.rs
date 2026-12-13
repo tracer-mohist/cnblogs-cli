@@ -44,6 +44,7 @@ async fn user_status_json_sends_bearer_and_prints_profile() {
     assert_eq!(value["token_source"], "env");
     assert_eq!(value["display_name"], "Ada");
     assert_eq!(value["blog_app"], BLOG_APP);
+    assert!(value.get("metaweblog_username").is_none());
 
     let reqs = server.requests();
     assert_eq!(reqs.len(), 1);
@@ -594,4 +595,167 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
         "dry-run must not contact the loopback mock"
     );
     server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn metaweblog_username_env_is_xmlrpc_user_not_url_blog_app() {
+    const MW_USER: &str = "mw-login";
+    let server = LoopbackServer::start(xml_router(|req| {
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.path, format!("/metaweblog/{BLOG_APP}"));
+        assert!(
+            req.body_utf8()
+                .contains(&format!("<string>{MW_USER}</string>")),
+            "username missing from {}",
+            req.body_utf8()
+        );
+        assert!(
+            !req.body_utf8()
+                .contains(&format!("<string>{BLOG_APP}</string>")),
+            "blog_app must not be the XML-RPC username: {}",
+            req.body_utf8()
+        );
+        assert_method(req, "metaWeblog.getCategories");
+        MockResponse::xml(200, xml_ok_categories())
+    }))
+    .await;
+
+    let listed = CliCommand::new(&["--json", "category", "list"])
+        .metaweblog_base(&server.metaweblog_base)
+        .metaweblog_only()
+        .metaweblog_username(MW_USER)
+        .run()
+        .await;
+    assert_eq!(listed.status, Some(0), "stderr={}", listed.stderr);
+    assert_eq!(server.request_count(), 1);
+
+    let dry = CliCommand::new(&["--json", "category", "create", "Rust", "--dry-run"])
+        .metaweblog_base(&server.metaweblog_base)
+        .metaweblog_username(MW_USER)
+        .run()
+        .await;
+    assert_eq!(dry.status, Some(0), "stderr={}", dry.stderr);
+    let report = dry.stdout_json();
+    assert_eq!(report["dry_run"], true);
+    assert_eq!(report["body"]["username"], MW_USER);
+    assert_eq!(report["body"]["password"], "***");
+    let target = report["target"].as_str().unwrap();
+    assert!(target.ends_with(&format!("/{BLOG_APP}")));
+    assert!(!target.contains(MW_USER));
+    assert_eq!(
+        server.request_count(),
+        1,
+        "dry-run must not call the network"
+    );
+    dry.assert_no_secret_leak();
+
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_delete_dry_run_json_without_yes_makes_no_request() {
+    let server = LoopbackServer::start(deny_all()).await;
+    let out = CliCommand::new(&["--json", "post", "delete", "42", "--dry-run"])
+        .metaweblog_base(&server.metaweblog_base)
+        .run()
+        .await;
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    let value = out.stdout_json();
+    assert_eq!(value["dry_run"], true);
+    assert_eq!(value["method"], "blogger.deletePost");
+    assert_eq!(value["body"]["password"], "***");
+    assert_eq!(value["body"]["username"], BLOG_APP);
+    assert_eq!(server.request_count(), 0);
+    out.assert_no_secret_leak();
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_show_empty_body_is_not_found() {
+    let server = LoopbackServer::start(openapi_router(|req| {
+        assert_eq!(req.method, "GET");
+        assert!(
+            req.path.ends_with("/blogposts/42/body"),
+            "path={}",
+            req.path
+        );
+        MockResponse::text(200, "")
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "post", "show", "42"])
+        .openapi_base(&server.openapi_base)
+        .openapi_only()
+        .run()
+        .await;
+    assert_eq!(out.status, Some(4), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    let err = out.stderr_json();
+    assert_eq!(err["error"]["code"], "not_found");
+    assert_eq!(err["error"]["message"], "post 42 not found");
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_status_json_shows_configured_metaweblog_username() {
+    let server = LoopbackServer::start(openapi_router(|req| {
+        assert_eq!(req.path, "/api/users");
+        MockResponse::json(200, user_info_json())
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "user", "status"])
+        .openapi_base(&server.openapi_base)
+        .openapi_only()
+        .metaweblog_username("mw-login")
+        .run()
+        .await;
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    let value = out.stdout_json();
+    assert_eq!(value["authenticated"], true);
+    assert_eq!(value["display_name"], "Ada");
+    assert_eq!(value["blog_app"], BLOG_APP);
+    assert_eq!(value["metaweblog_username"], "mw-login");
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_login_metaweblog_username_alone_or_with_token() {
+    let username_only = CliCommand::new(&[
+        "--json",
+        "user",
+        "login",
+        "--metaweblog-username",
+        "mw-login",
+    ])
+    .no_credentials()
+    .run()
+    .await;
+    assert_eq!(
+        username_only.status,
+        Some(0),
+        "stderr={}",
+        username_only.stderr
+    );
+    let saved = username_only.stdout_json();
+    assert_eq!(saved["metaweblog_username_saved"], true);
+    assert!(saved.get("metaweblog_token_saved").is_none());
+
+    let both = CliCommand::new(&[
+        "--json",
+        "user",
+        "login",
+        "--metaweblog-token",
+        "mw-secret-value",
+        "--metaweblog-username",
+        "mw-login",
+    ])
+    .no_credentials()
+    .run()
+    .await;
+    assert_eq!(both.status, Some(0), "stderr={}", both.stderr);
+    let saved_both = both.stdout_json();
+    assert_eq!(saved_both["metaweblog_token_saved"], true);
+    assert_eq!(saved_both["metaweblog_username_saved"], true);
+    assert!(!both.stdout.contains("mw-secret-value"));
 }

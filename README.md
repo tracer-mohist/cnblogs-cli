@@ -32,7 +32,11 @@ cnblogs user login YOUR_PAT
 
 Credentials are stored in `~/.cnblogs/token` (Unix mode `0600`). MetaWeblog
 writes use a separate token (`CNBLOGS_METAWEBLOG_TOKEN` or
-`cnblogs user login --metaweblog-token …`). See `cnblogs user --help` and
+`cnblogs user login --metaweblog-token …`). The XML-RPC username is often
+different from the blog app: set `CNBLOGS_METAWEBLOG_USERNAME` or
+`cnblogs user login --metaweblog-username <USERNAME>` (alone or with the
+token / PAT). When that name is unset, the CLI falls back to `blog_app`.
+The RPC URL still uses `blog_app`. See `cnblogs user --help` and
 [docs/architecture.md](docs/architecture.md).
 
 ### Publish a Markdown post (MetaWeblog)
@@ -46,6 +50,7 @@ See [docs/architecture.md](docs/architecture.md).
 ```sh
 export CNBLOGS_METAWEBLOG_TOKEN=…
 export CNBLOGS_BLOG_APP=your-blog   # if not already cached via login/status
+export CNBLOGS_METAWEBLOG_USERNAME=your-login  # when it differs from the blog app
 
 cnblogs post create ./post.md --dry-run
 cnblogs post create ./post.md                  # draft
@@ -53,6 +58,7 @@ cnblogs post create ./post.md --publish
 printf '%s\n' '---' 'title: from stdin' '---' '' 'body' | cnblogs post create - --dry-run
 cnblogs post update 123 ./post.md --title 'New'   # keeps publish status
 cnblogs post update 123 ./post.md --draft         # unpublish to draft
+cnblogs post delete 123 --dry-run          # no --yes required
 cnblogs post delete 123 --yes
 
 cnblogs post list --include-drafts --page-size 20   # MetaWeblog recent (incl. drafts)

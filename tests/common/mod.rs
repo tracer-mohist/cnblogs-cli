@@ -296,6 +296,7 @@ pub(crate) struct CliCommand {
     metaweblog_base: Option<String>,
     token: Option<String>,
     metaweblog_token: Option<String>,
+    metaweblog_username: Option<String>,
     blog_app: Option<String>,
     stdin: Option<Vec<u8>>,
 }
@@ -309,9 +310,15 @@ impl CliCommand {
             metaweblog_base: None,
             token: Some(OPENAPI_TOKEN.to_owned()),
             metaweblog_token: Some(METAWEBLOG_TOKEN.to_owned()),
+            metaweblog_username: None,
             blog_app: Some(BLOG_APP.to_owned()),
             stdin: None,
         }
+    }
+
+    pub(crate) fn metaweblog_username(mut self, name: impl Into<String>) -> Self {
+        self.metaweblog_username = Some(name.into());
+        self
     }
 
     pub(crate) fn openapi_base(mut self, base: impl Into<String>) -> Self {
@@ -363,6 +370,7 @@ impl CliCommand {
             .env("HOME", &self.home)
             .env_remove("CNBLOGS_TOKEN")
             .env_remove("CNBLOGS_METAWEBLOG_TOKEN")
+            .env_remove("CNBLOGS_METAWEBLOG_USERNAME")
             .env_remove("CNBLOGS_BLOG_APP")
             .env_remove("CNBLOGS_OPENAPI_BASE_URL")
             .env_remove("CNBLOGS_METAWEBLOG_BASE_URL");
@@ -372,6 +380,9 @@ impl CliCommand {
         }
         if let Some(token) = &self.metaweblog_token {
             cmd.env("CNBLOGS_METAWEBLOG_TOKEN", token);
+        }
+        if let Some(name) = &self.metaweblog_username {
+            cmd.env("CNBLOGS_METAWEBLOG_USERNAME", name);
         }
         if let Some(app) = &self.blog_app {
             cmd.env("CNBLOGS_BLOG_APP", app);

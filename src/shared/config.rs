@@ -17,6 +17,8 @@ const CACHE: &str = "token";
 pub(crate) const ENV_OPENAPI_TOKEN: &str = "CNBLOGS_TOKEN";
 /// `MetaWeblog` access token (separate from the `OpenAPI` PAT).
 pub(crate) const ENV_METAWEBLOG_TOKEN: &str = "CNBLOGS_METAWEBLOG_TOKEN";
+/// `MetaWeblog` XML-RPC login name (not a secret; often different from `blog_app`).
+pub(crate) const ENV_METAWEBLOG_USERNAME: &str = "CNBLOGS_METAWEBLOG_USERNAME";
 /// Blog app / blog name when not present in the credential file.
 pub(crate) const ENV_BLOG_APP: &str = "CNBLOGS_BLOG_APP";
 
@@ -50,6 +52,9 @@ pub(crate) struct Cache {
     /// Optional `MetaWeblog` access token (backward-compatible optional field).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) metaweblog_token: String,
+    /// Optional `MetaWeblog` XML-RPC login name (not a secret).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) metaweblog_username: String,
 }
 
 impl Cache {
@@ -124,6 +129,41 @@ pub(crate) fn resolve_metaweblog_token_parts(
     } else {
         Some(file_token.to_owned())
     }
+}
+
+/// XML-RPC username only: env, then cached `metaweblog_username`, else `blog_app`.
+///
+/// The endpoint URL and blog id stay `blog_app`. This does not read `username`
+/// (the `OpenAPI` display name).
+pub(crate) fn resolve_metaweblog_username(cache: &Cache, blog_app: &str) -> String {
+    resolve_metaweblog_username_parts(
+        cache,
+        non_empty_env(ENV_METAWEBLOG_USERNAME).as_deref(),
+        blog_app,
+    )
+}
+
+pub(crate) fn resolve_metaweblog_username_parts(
+    cache: &Cache,
+    env_username: Option<&str>,
+    blog_app: &str,
+) -> String {
+    configured_metaweblog_username_parts(cache, env_username).unwrap_or_else(|| blog_app.to_owned())
+}
+
+/// Explicitly configured XML-RPC username (`None` means fall back to `blog_app`).
+pub(crate) fn configured_metaweblog_username(cache: &Cache) -> Option<String> {
+    configured_metaweblog_username_parts(cache, non_empty_env(ENV_METAWEBLOG_USERNAME).as_deref())
+}
+
+pub(crate) fn configured_metaweblog_username_parts(
+    cache: &Cache,
+    env_username: Option<&str>,
+) -> Option<String> {
+    if let Some(name) = non_empty(env_username) {
+        return Some(name.to_owned());
+    }
+    non_empty(Some(cache.metaweblog_username.as_str())).map(str::to_owned)
 }
 
 /// Resolve blog app: non-empty cache `blog_app` > `CNBLOGS_BLOG_APP`.
@@ -326,6 +366,7 @@ mod tests {
         let cache = Cache::from_bytes(raw).unwrap();
         assert_eq!(cache.token, "pat");
         assert_eq!(cache.metaweblog_token, "");
+        assert_eq!(cache.metaweblog_username, "");
         assert_eq!(cache.blog_app, "ada");
     }
 
@@ -338,6 +379,7 @@ mod tests {
             username: "Old".into(),
             token: "keep-pat".into(),
             metaweblog_token: "keep-mw".into(),
+            metaweblog_username: "keep-login".into(),
         };
         cache.apply_user_profile(9, 8, "new-app", "New");
         assert_eq!(cache.id, 9);
@@ -346,6 +388,7 @@ mod tests {
         assert_eq!(cache.username, "New");
         assert_eq!(cache.token, "keep-pat");
         assert_eq!(cache.metaweblog_token, "keep-mw");
+        assert_eq!(cache.metaweblog_username, "keep-login");
     }
 
     #[test]
@@ -357,9 +400,47 @@ mod tests {
             username: "Ada".into(),
             token: "pat".into(),
             metaweblog_token: String::new(),
+            metaweblog_username: String::new(),
         };
         let v = serde_json::to_value(&cache).unwrap();
         assert!(v.get("metaweblog_token").is_none());
+        assert!(v.get("metaweblog_username").is_none());
+    }
+
+    #[test]
+    fn metaweblog_username_resolution_prefers_env_then_cache_then_blog_app() {
+        let raw = br#"{"id":1,"blog_id":2,"blog_app":"ada","username":"Ada","token":"pat","metaweblog_username":"login"}"#;
+        let cache = Cache::from_bytes(raw).unwrap();
+        assert_eq!(cache.metaweblog_username, "login");
+        let stored = serde_json::to_value(&cache).unwrap();
+        assert_eq!(stored["metaweblog_username"], "login");
+
+        assert_eq!(
+            resolve_metaweblog_username_parts(&cache, Some(" from-env "), "ada"),
+            "from-env"
+        );
+        assert_eq!(
+            resolve_metaweblog_username_parts(&cache, None, "ada"),
+            "login"
+        );
+        assert_eq!(
+            resolve_metaweblog_username_parts(&cache, Some("   "), "ada"),
+            "login"
+        );
+        assert_eq!(
+            configured_metaweblog_username_parts(&cache, None).as_deref(),
+            Some("login")
+        );
+
+        let blank = Cache {
+            metaweblog_username: "  ".into(),
+            ..Cache::default()
+        };
+        assert!(configured_metaweblog_username_parts(&blank, None).is_none());
+        assert_eq!(
+            resolve_metaweblog_username_parts(&blank, None, "blog-fallback"),
+            "blog-fallback"
+        );
     }
 
     #[test]

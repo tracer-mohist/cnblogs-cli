@@ -26,7 +26,7 @@ The public interface for SemVer is:
 - `--json` output shape
 - Process exit codes
 - Credential path (`~/.cnblogs/token`) and env overrides (`CNBLOGS_TOKEN`,
-  `CNBLOGS_METAWEBLOG_TOKEN`, `CNBLOGS_BLOG_APP`)
+  `CNBLOGS_METAWEBLOG_TOKEN`, `CNBLOGS_METAWEBLOG_USERNAME`, `CNBLOGS_BLOG_APP`)
 
 SemVer bumps and changelog sections are prepared by release-plz on a release PR
 (from Conventional Commit titles). See [docs/development.md](docs/development.md).

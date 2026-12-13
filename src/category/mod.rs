@@ -4,7 +4,9 @@ pub(crate) mod parse;
 
 use owo_colors::OwoColorize;
 
-use crate::shared::config::{require_blog_app, require_metaweblog_token};
+use crate::shared::config::{
+    require_blog_app, require_metaweblog_token, resolve_metaweblog_username,
+};
 use crate::shared::context::Context;
 use crate::shared::error::Result;
 use crate::shared::metaweblog::MetaWeblogClient;
@@ -27,7 +29,7 @@ pub(crate) async fn endpoint(cmd: CategoryCommand, ctx: &mut Context) -> Result<
 async fn handle_list(_arg: ListArgs, ctx: &mut Context) -> Result<()> {
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let params = get_categories_params(&username, &password);
 
     let value = MetaWeblogClient::new(&ctx.client)
@@ -63,7 +65,7 @@ async fn handle_list(_arg: ListArgs, ctx: &mut Context) -> Result<()> {
 async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let target = MetaWeblogClient::endpoint(&blog_app);
     let params = new_category_params(&username, &password, &arg.name);
 

@@ -2,7 +2,9 @@ pub(crate) mod command;
 pub(crate) mod mime;
 pub(crate) mod upload;
 
-use crate::shared::config::{require_blog_app, require_metaweblog_token};
+use crate::shared::config::{
+    require_blog_app, require_metaweblog_token, resolve_metaweblog_username,
+};
 use crate::shared::context::Context;
 use crate::shared::error::Result;
 use crate::shared::metaweblog::MetaWeblogClient;
@@ -24,7 +26,7 @@ async fn handle_upload(arg: UploadArgs, ctx: &mut Context) -> Result<()> {
     let prepared = prepare_upload_meta(&arg.path)?;
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let target = MetaWeblogClient::endpoint(&blog_app);
 
     if arg.dry_run {
