@@ -113,7 +113,7 @@ pub(crate) struct MarkdownWriteFlags {
 
 #[derive(Debug, Args)]
 pub(crate) struct CreateArgs {
-    /// Local Markdown file (optional YAML-subset front matter)
+    /// Local Markdown file, or `-` to read from stdin (optional YAML-subset front matter)
     pub(crate) file: PathBuf,
     #[command(flatten)]
     pub(crate) flags: MarkdownWriteFlags,
@@ -124,7 +124,7 @@ pub(crate) struct UpdateArgs {
     /// Post id to update
     #[clap(value_parser = validate_non_zero_id)]
     pub(crate) id: u64,
-    /// Local Markdown file (optional YAML-subset front matter)
+    /// Local Markdown file, or `-` to read from stdin (optional YAML-subset front matter)
     pub(crate) file: PathBuf,
     #[command(flatten)]
     pub(crate) flags: MarkdownWriteFlags,
@@ -143,56 +143,65 @@ pub(crate) struct DeleteArgs {
     pub(crate) dry_run: bool,
 }
 
-/// 随笔列表，可根据博客名称获取。
+/// List posts (`OpenAPI`), or recent posts including drafts (`MetaWeblog`).
 #[derive(Debug, Args, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ListArgs {
-    /// 博客名称，API 接口的 `blog_app`，默认当前用户，也可以指定。
-    #[arg(
-        value_name = "Blog name",
-        help = "博客名称，api接口的blog_app，默认当前用户，也可以指定。",
-        value_parser = NonEmptyStringValueParser::new()
-    )]
+    /// Blog app / blog name (`blog_app`); default current user
+    #[arg(value_parser = NonEmptyStringValueParser::new())]
     #[serde(skip)]
     pub(crate) name: Option<String>,
 
-    /// 分页页码（从1开始）
+    /// Page index (1-based; `OpenAPI` list only)
     #[arg(long = "page-index", default_value_t = 1)]
     pub(crate) page_index: u64,
 
-    /// 每页显示的条数，默认20
+    /// Page size / recent count (default 10). With `--include-drafts`, maps to
+    /// `metaWeblog.getRecentPosts` `numberOfPosts`.
     #[arg(long = "page-size", default_value_t = 10)]
     pub(crate) page_size: u64,
+
+    /// Include drafts via `metaWeblog.getRecentPosts` (requires a `MetaWeblog` token)
+    #[arg(long = "include-drafts")]
+    #[serde(skip)]
+    pub(crate) include_drafts: bool,
 }
 
-/// 展示随笔内容
+/// Show a post body (`OpenAPI`), full `MetaWeblog` metadata, or comments.
 #[derive(Debug, Args, Serialize)]
 pub(crate) struct ShowArgs {
-    /// 随笔ID，必传
+    /// Post id
     #[serde(skip)]
     #[clap(value_parser = validate_non_zero_id, required = true)]
     pub(crate) id: u64,
 
-    /// 展示评论，默认关闭评论，选择显示评论，则不展示随笔内容
-    ///
-    /// 目前API调用存在问题，未实现此功能，占位。
+    /// Blog app / blog name (`blog_app`); used for `--comments` and `--full`
     #[serde(skip)]
-    #[arg(long, short = 'c', default_value_t = false)]
+    #[arg(long = "name", value_parser = NonEmptyStringValueParser::new())]
+    pub(crate) name: Option<String>,
+
+    /// Show comments instead of the post body (`OpenAPI` comment list)
+    #[serde(skip)]
+    #[arg(long, short = 'c', default_value_t = false, conflicts_with = "full")]
     pub(crate) comments: bool,
 
-    /// 分页页码（从1开始）
+    /// Full metadata + Markdown via `metaWeblog.getPost` (includes drafts)
+    #[serde(skip)]
+    #[arg(long = "full", conflicts_with = "comments")]
+    pub(crate) full: bool,
+
+    /// Page index for `--comments` (1-based)
     #[arg(
         default_value_t = 1,
         long = "page-index",
-        required_if_eq("comments", "true"),
-        value_parser = validate_non_zero_id)]
+        value_parser = validate_non_zero_id
+    )]
     pub(crate) page_index: u64,
 
-    /// 每页显示的条数，默认20
+    /// Page size for `--comments` (default 20)
     #[arg(
         long = "page-size",
         default_value_t = 20,
-        required_if_eq("comments", "true"),
         value_parser = validate_non_zero_id
     )]
     pub(crate) page_size: u64,

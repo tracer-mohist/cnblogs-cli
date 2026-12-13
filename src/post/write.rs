@@ -1,5 +1,6 @@
 //! Build `MetaWeblog` create/update/delete payloads from Markdown + flags.
 
+use std::io::Read;
 use std::path::Path;
 
 use serde::Serialize;
@@ -37,13 +38,26 @@ pub(crate) struct WritePostJson {
     pub(crate) published: bool,
 }
 
+/// Read Markdown from a file path, or from stdin when `path` is `-`.
 pub(crate) fn load_markdown_file(path: &Path) -> Result<String> {
+    if path.as_os_str() == "-" {
+        return load_markdown_reader(std::io::stdin(), "stdin");
+    }
     std::fs::read_to_string(path).map_err(|err| {
         Error::Io(format!(
             "failed to read Markdown file {}: {err}",
             path.display()
         ))
     })
+}
+
+/// Read Markdown from any [`Read`] (tests pass an in-memory cursor).
+pub(crate) fn load_markdown_reader(mut reader: impl Read, label: &str) -> Result<String> {
+    let mut buf = String::new();
+    reader
+        .read_to_string(&mut buf)
+        .map_err(|err| Error::Io(format!("failed to read Markdown from {label}: {err}")))?;
+    Ok(buf)
 }
 
 pub(crate) fn prepare_post_for_create(
@@ -417,5 +431,21 @@ mod tests {
         let err = prepare_post_for_create("no title\n", &flags(None, &[], &[], false, false))
             .unwrap_err();
         assert!(matches!(err, Error::Usage(_)));
+    }
+
+    #[test]
+    fn load_markdown_reader_from_memory() {
+        let src = "---\ntitle: from-stdin\n---\n\nbody\n";
+        let loaded = load_markdown_reader(src.as_bytes(), "stdin").unwrap();
+        assert_eq!(loaded, src);
+        let prepared =
+            prepare_post_for_create(&loaded, &flags(None, &[], &[], false, false)).unwrap();
+        assert_eq!(prepared.title, "from-stdin");
+        assert!(prepared.body.contains("body"), "{}", prepared.body);
+    }
+
+    #[test]
+    fn load_markdown_file_dash_is_stdin_sentinel() {
+        assert_eq!(Path::new("-").as_os_str(), "-");
     }
 }

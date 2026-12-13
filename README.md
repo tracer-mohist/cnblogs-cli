@@ -50,9 +50,14 @@ export CNBLOGS_BLOG_APP=your-blog   # if not already cached via login/status
 cnblogs post create ./post.md --dry-run
 cnblogs post create ./post.md                  # draft
 cnblogs post create ./post.md --publish
+printf '%s\n' '---' 'title: from stdin' '---' '' 'body' | cnblogs post create - --dry-run
 cnblogs post update 123 ./post.md --title 'New'   # keeps publish status
 cnblogs post update 123 ./post.md --draft         # unpublish to draft
 cnblogs post delete 123 --yes
+
+cnblogs post list --include-drafts --page-size 20   # MetaWeblog recent (incl. drafts)
+cnblogs post show 123 --full                        # MetaWeblog metadata + Markdown
+cnblogs post show 123 --comments --page-size 20
 
 cnblogs category list                             # hides [Markdown] system markers
 cnblogs category create 'Rust' --dry-run

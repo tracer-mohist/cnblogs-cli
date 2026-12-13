@@ -2,6 +2,7 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod frontmatter;
 pub(crate) mod model;
+pub(crate) mod parse;
 pub(crate) mod write;
 
 use owo_colors::OwoColorize;
@@ -18,6 +19,7 @@ use self::command::{
     ListArgs, PostAction, PostCommand, ReplayArgs, ShowArgs, UpdateArgs,
 };
 use self::model::{CommentCreatedFlag, CommentCreatedId, PostShowJson};
+use self::parse::{get_recent_posts_params, parse_post_full, parse_recent_posts};
 use self::write::{
     PublishDecision, WritePostJson, delete_post_params, dry_run_body_for_delete,
     dry_run_body_for_write, edit_post_params, get_post_params, load_markdown_file, new_post_params,
@@ -167,6 +169,10 @@ fn write_post_success(ctx: &mut Context, id: u64, published: bool) -> Result<()>
 }
 
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
+    if arg.include_drafts {
+        return handle_list_include_drafts(arg, ctx).await;
+    }
+
     let name = if let Some(n) = &arg.name {
         n
     } else {
@@ -179,6 +185,31 @@ async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
     }
     for i in post {
         ctx.terminal.writeln(i.into_format())?;
+    }
+    Ok(())
+}
+
+async fn handle_list_include_drafts(arg: ListArgs, ctx: &mut Context) -> Result<()> {
+    let blog_app = match &arg.name {
+        Some(n) => n.clone(),
+        None => require_blog_app(&ctx.cache)?,
+    };
+    let password = require_metaweblog_token(&ctx.cache)?;
+    let username = blog_app.clone();
+    let params = get_recent_posts_params(&username, &password, arg.page_size);
+    let value = MetaWeblogClient::new(&ctx.client)
+        .call(&blog_app, "metaWeblog.getRecentPosts", &params, None)
+        .await?;
+    let posts = parse_recent_posts(&value)?;
+    if ctx.json {
+        return ctx.terminal.write_json(&posts);
+    }
+    if posts.is_empty() {
+        ctx.terminal.writeln("(no posts)")?;
+        return Ok(());
+    }
+    for post in posts {
+        ctx.terminal.writeln(post.into_format())?;
     }
     Ok(())
 }
@@ -264,6 +295,13 @@ fn write_comment_created(ctx: &mut Context, created_id: Option<u64>) -> Result<(
 }
 
 async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
+    if arg.comments {
+        return handle_show_comments(arg, ctx).await;
+    }
+    if arg.full {
+        return handle_show_full(arg, ctx).await;
+    }
+
     let html = api::show_post_body(&ctx.client, arg.id).await?;
     let md = crate::shared::html_md::html_to_markdown(&html)?;
     if ctx.json {
@@ -278,6 +316,38 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
         ctx.terminal.writeln("")?;
     }
     Ok(())
+}
+
+async fn handle_show_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
+    let list_arg = CommentListArgs {
+        id: arg.id,
+        name: arg.name,
+        page_index: arg.page_index,
+        page_size: arg.page_size,
+    };
+    handle_comment_list(list_arg, ctx).await
+}
+
+async fn handle_show_full(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
+    let blog_app = match &arg.name {
+        Some(n) => n.clone(),
+        None => require_blog_app(&ctx.cache)?,
+    };
+    let password = require_metaweblog_token(&ctx.cache)?;
+    let username = blog_app.clone();
+    let value = MetaWeblogClient::new(&ctx.client)
+        .call(
+            &blog_app,
+            "metaWeblog.getPost",
+            &get_post_params(arg.id, &username, &password),
+            None,
+        )
+        .await?;
+    let post = parse_post_full(&value)?;
+    if ctx.json {
+        return ctx.terminal.write_json(&post);
+    }
+    ctx.terminal.write(post.into_human())
 }
 
 #[cfg(test)]
@@ -371,6 +441,73 @@ mod tests {
         assert_eq!(parse_new_post_id(&value).unwrap(), 99);
         assert!(matches!(params.get(2), Some(RpcValue::String(p)) if p == "secret"));
         assert!(matches!(params.get(4), Some(RpcValue::Boolean(false))));
+    }
+
+    #[tokio::test]
+    async fn mock_get_recent_posts_includes_draft() {
+        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><array><data>
+<value><struct>
+<member><name>postid</name><value><string>42</string></value></member>
+<member><name>title</name><value><string>Draft note</string></value></member>
+<member><name>description</name><value><string># Draft</string></value></member>
+<member><name>categories</name><value><array><data>
+<value><string>[Markdown]</string></value>
+<value><string>Rust</string></value>
+</data></array></value></member>
+<member><name>mt_keywords</name><value><string>cli</string></value></member>
+<member><name>dateCreated</name><value><dateTime.iso8601>20260102T03:04:05</dateTime.iso8601></value></member>
+<member><name>link</name><value><string>https://www.cnblogs.com/ada/p/42</string></value></member>
+<member><name>post_status</name><value><string>draft</string></value></member>
+</struct></value>
+</data></array></value></param></params></methodResponse>"#;
+        let base = spawn_xml_server(body).await;
+        let client = test_client();
+        let params = get_recent_posts_params("ada", "secret", 10);
+        let value = MetaWeblogClient::new(&client)
+            .call_url(
+                &format!("{base}/metaweblog/ada"),
+                "metaWeblog.getRecentPosts",
+                &params,
+                None,
+            )
+            .await
+            .unwrap();
+        let posts = parse_recent_posts(&value).unwrap();
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0].id, 42);
+        assert!(!posts[0].published);
+        assert_eq!(posts[0].categories, vec!["Rust".to_owned()]);
+    }
+
+    #[tokio::test]
+    async fn mock_get_post_full_markdown() {
+        let body = r#"<?xml version="1.0"?><methodResponse><params><param><value><struct>
+<member><name>postid</name><value><string>7</string></value></member>
+<member><name>title</name><value><string>Full</string></value></member>
+<member><name>description</name><value><string># Full
+
+Body</string></value></member>
+<member><name>categories</name><value><array><data>
+<value><string>[Markdown]</string></value>
+</data></array></value></member>
+<member><name>post_status</name><value><string>draft</string></value></member>
+</struct></value></param></params></methodResponse>"#;
+        let base = spawn_xml_server(body).await;
+        let client = test_client();
+        let params = get_post_params(7, "ada", "secret");
+        let value = MetaWeblogClient::new(&client)
+            .call_url(
+                &format!("{base}/metaweblog/ada"),
+                "metaWeblog.getPost",
+                &params,
+                None,
+            )
+            .await
+            .unwrap();
+        let post = parse_post_full(&value).unwrap();
+        assert_eq!(post.id, 7);
+        assert!(!post.published);
+        assert_eq!(post.markdown, "# Full\n\nBody");
     }
 
     #[tokio::test]
