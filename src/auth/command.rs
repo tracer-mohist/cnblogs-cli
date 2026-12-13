@@ -1,6 +1,4 @@
-//!
-//! 认证子命令
-//!
+//! Auth / user subcommands.
 
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
 
@@ -10,42 +8,42 @@ pub(crate) struct UserCommand {
     pub(crate) commands: UserAction,
 }
 
-/// 提供通过 access token 登录，状态查询，退出，显示当前 token 功能
+/// Login, status, logout, token display, and follow lists.
 #[derive(Debug, Subcommand)]
 pub(crate) enum UserAction {
-    /// 查看用户粉丝列表
+    /// List followers
     Follower(FollowArg),
-    /// 查看用户关注列表
+    /// List following
     Following(FollowArg),
-    /// 登录：写入 `OpenAPI` PAT 和/或 `MetaWeblog` token。
+    /// Login: write an `OpenAPI` PAT and/or `MetaWeblog` token.
     ///
-    /// `OpenAPI`：`cnblogs user login <PAT>`
-    /// `MetaWeblog`：`cnblogs user login --metaweblog-token <TOKEN>`
-    /// 可同时提供两者。
+    /// `OpenAPI`: `cnblogs user login <PAT>`
+    /// `MetaWeblog`: `cnblogs user login --metaweblog-token <TOKEN>`
+    /// Both may be provided together.
     Login {
-        /// `OpenAPI` personal access token（`CNBLOGS_TOKEN` / Bearer PAT）
+        /// `OpenAPI` personal access token (`CNBLOGS_TOKEN` / Bearer PAT)
         #[clap(value_parser = NonEmptyStringValueParser::new())]
         token: Option<String>,
-        /// `MetaWeblog` access token（与 `OpenAPI` PAT 不同）
+        /// `MetaWeblog` access token (distinct from the `OpenAPI` PAT)
         #[clap(long = "metaweblog-token", value_parser = NonEmptyStringValueParser::new())]
         metaweblog_token: Option<String>,
     },
-    /// 用户退出（仅清除 `~/.cnblogs/token`；环境变量不受影响）
+    /// Logout (clears `~/.cnblogs/token` only; environment variables are untouched)
     Logout,
-    /// 查看登录状态；已登录时刷新并显示用户信息
+    /// Show login status; when authenticated, refresh and show the profile
     Status,
-    /// 显示当前生效的 `OpenAPI` token（环境变量优先于文件）
+    /// Print the effective `OpenAPI` token (environment overrides file)
     Token,
 }
 
 #[derive(serde::Serialize, Debug, Args)]
 pub(crate) struct FollowArg {
-    /// 分页页码（从1开始）
+    /// Page index (1-based)
     #[arg(long = "page-index", default_value_t = 1)]
     #[serde(rename = "pageIndex")]
     pub(crate) page_index: u64,
 
-    /// 每页显示的条数，默认20
+    /// Page size (default 20)
     #[arg(long = "page-size", default_value_t = 20)]
     #[serde(rename = "pageSize")]
     pub(crate) page_size: u64,
