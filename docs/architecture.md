@@ -118,7 +118,11 @@ lives in `auth/`, users still run `cnblogs user …`.
   `metaWeblog.getPost` and reads `post_status` / `publish`-like fields; if
   those are missing, Usage exit `2` asks for `--draft` or `--publish`. Dry-run
   never calls `getPost`; unspecified publish is emitted as `"unchanged"`.
-  Bodies are sent with category `[Markdown]`.
+  Bodies are sent with category `[Markdown]`. Path `-` reads Markdown from
+  stdin. `post list --include-drafts` uses `metaWeblog.getRecentPosts`;
+  `post show --full` uses `metaWeblog.getPost` (draft-capable reads with
+  metadata). Default `post list` / `post show` stay on OpenAPI.
+  `post show --comments` lists OpenAPI comments (same as `post comment list`).
 - `category list` / `create` use MetaWeblog (`getCategories` / `wp.newCategory`).
   List **omits system markers** such as `[Markdown]` and `[发布至博客园首页]`
   (post flags, not user categories). Create accepts `--dry-run`.

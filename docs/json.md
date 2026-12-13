@@ -127,10 +127,13 @@ credentials for commands that need them → Auth (exit `3`) naming
 
 | Command | Success shape |
 |---------|----------------|
-| `post list` | Array of posts |
-| `post show <id>` | `{"id":…,"markdown":"…"}` (+ metadata when available) |
-| `post create <file.md> …` | `{"id":…,"published":bool}` |
-| `post update <id> <file.md> …` | `{"id":…,"published":bool}` |
+| `post list` | Array of OpenAPI posts |
+| `post list --include-drafts` | Array of MetaWeblog recent posts (`id`,`title`,`published`,`categories`,`tags?`,`date_created?`,`url?`) |
+| `post show <id>` | `{"id":…,"markdown":"…"}` |
+| `post show <id> --full` | Full MetaWeblog post (`id`,`title`,`published`,`categories`,`tags?`,`date_created?`,`url?`,`markdown`) |
+| `post show <id> --comments` | Same as `post comment list` (comment array) |
+| `post create <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
+| `post update <id> <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
 | `post delete <id> --yes` | `{"id":…,"deleted":true}` |
 | `post comment list <id> …` | Array of comments (API has no `total_count`) |
 | `post comment create <id> <body> …` | `{"id":…}` when API returns an id; else `{"created":true}` |
@@ -143,7 +146,14 @@ unless `--publish` (or front matter `draft: false`). **Update** keeps the
 existing publish status when unspecified (resolved via `getPost`); dry-run
 shows `body.publish` as `"unchanged"` in that case. Delete without `--yes` →
 Usage exit `2`. Front matter is a YAML subset: `title`, `categories`, `tags`,
-`draft` only (see architecture docs).
+`draft` only (see architecture docs). File path `-` reads Markdown from stdin.
+
+`post list` defaults to OpenAPI (published posts). `--include-drafts` switches
+to `metaWeblog.getRecentPosts` (`--page-size` → `numberOfPosts`) so drafts
+created via MetaWeblog are visible. `post show --full` uses `metaWeblog.getPost`
+(works for drafts; HTML bodies are converted to Markdown unless `[Markdown]`).
+`post show --comments` lists comments via OpenAPI (same shape as
+`post comment list`).
 
 `post comment *` uses OpenAPI. List returns a **JSON array** (not a `Page`
 object) because the comments endpoint has no `total_count`. Create may return
@@ -160,6 +170,33 @@ an empty body; then success is `{"created":true}`.
 {
   "id": 19276632,
   "markdown": "# Title\n\nBody…"
+}
+```
+
+```json
+[
+  {
+    "id": 42,
+    "title": "Draft note",
+    "published": false,
+    "categories": ["Rust"],
+    "tags": ["cli"],
+    "date_created": "2026-01-02T03:04:05+08:00",
+    "url": "https://www.cnblogs.com/ada/p/42"
+  }
+]
+```
+
+```json
+{
+  "id": 42,
+  "title": "Draft note",
+  "published": false,
+  "categories": ["Rust"],
+  "tags": ["cli"],
+  "date_created": "2026-01-02T03:04:05+08:00",
+  "url": "https://www.cnblogs.com/ada/p/42",
+  "markdown": "# Draft note\n\nBody…"
 }
 ```
 

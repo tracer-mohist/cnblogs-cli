@@ -272,6 +272,10 @@ fn parse_value(reader: &mut Reader<&[u8]>) -> Result<RpcValue> {
                 let tag = e.local_name().as_ref().to_vec();
                 return match tag.as_slice() {
                     b"string" | b"String" => Ok(RpcValue::String(read_text(reader, &tag)?)),
+                    // Stored as string; callers parse with Cnblogs/WordPress datetime helpers.
+                    b"dateTime.iso8601" | b"datetime.iso8601" => {
+                        Ok(RpcValue::String(read_text(reader, &tag)?))
+                    }
                     b"int" | b"i4" => {
                         let text = read_text(reader, &tag)?;
                         let n = text
@@ -612,6 +616,20 @@ mod tests {
 <methodResponse><params><param><value><string>12345</string></value></param></params></methodResponse>"#;
         let value = parse_method_response(xml).unwrap();
         assert_eq!(value.as_str(), Some("12345"));
+    }
+
+    #[test]
+    fn parse_datetime_iso8601_as_string() {
+        let xml = r#"<?xml version="1.0"?>
+<methodResponse><params><param><value><struct>
+<member><name>dateCreated</name><value><dateTime.iso8601>20260102T03:04:05</dateTime.iso8601></value></member>
+</struct></value></param></params></methodResponse>"#;
+        let value = parse_method_response(xml).unwrap();
+        let RpcValue::Struct(members) = value else {
+            panic!("expected struct");
+        };
+        assert_eq!(members[0].0, "dateCreated");
+        assert_eq!(members[0].1.as_str(), Some("20260102T03:04:05"));
     }
 
     #[test]

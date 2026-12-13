@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `post list --include-drafts` via MetaWeblog `getRecentPosts` so drafts created
+  with `post create` are visible (`--page-size` → `numberOfPosts`).
+- `post show --full` via MetaWeblog `getPost` (drafts + title / categories /
+  tags / published / dates / url + Markdown body).
+- `post create` / `post update` accept `-` as the Markdown path to read from
+  stdin (front matter still supported).
+
+### Fixed
+
+- `post show --comments` now lists comments via OpenAPI (was an unused
+  placeholder flag).
+
 ## [1.0.0] - 2026-12-06
 
 ### Fixed
