@@ -18,8 +18,18 @@ pub(crate) async fn list_someone_post(
 pub(crate) async fn show_post_body(c: &ApiClient, id: u64) -> Result<String> {
     let url = format!("{}/{id}/body", urls::blog_post_prefix());
     let text = c.get(url).text().await?;
-    // API returns a JSON-encoded HTML string.
-    serde_json::from_str(&text).map_err(|err| Error::Decode(err.to_string()))
+    decode_post_body(id, &text)
+}
+
+/// `GET /api/blogposts/{id}/body` returns HTTP 200 with an empty body or JSON
+/// `null` when the id does not exist. That is not found, not a decode error.
+fn decode_post_body(id: u64, text: &str) -> Result<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return Err(Error::NotFound(format!("post {id} not found")));
+    }
+    // A present post is a JSON-encoded HTML string.
+    serde_json::from_str(trimmed).map_err(|err| Error::Decode(err.to_string()))
 }
 
 /// List comments for a post (`GET …/posts/{id}/comments`).
@@ -78,4 +88,26 @@ pub(crate) fn parse_created_comment_id(text: &str) -> Option<u64> {
         .get("id")
         .or_else(|| value.get("Id"))
         .and_then(Value::as_u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_or_null_body_is_not_found() {
+        for body in ["", "   ", "null", "  null\n"] {
+            let err = decode_post_body(42, body).unwrap_err();
+            match err {
+                Error::NotFound(message) => assert_eq!(message, "post 42 not found"),
+                other => panic!("expected NotFound, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn json_string_body_decodes_html() {
+        let html = decode_post_body(7, r#"  "<p>Hi</p>"  "#).unwrap();
+        assert_eq!(html, "<p>Hi</p>");
+    }
 }

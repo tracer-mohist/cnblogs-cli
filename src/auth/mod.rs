@@ -10,7 +10,8 @@ use owo_colors::OwoColorize;
 use serde::Serialize;
 
 use crate::shared::config::{
-    ENV_OPENAPI_TOKEN, TokenSource, require_openapi_token, resolve_openapi_token,
+    Cache, ENV_OPENAPI_TOKEN, TokenSource, configured_metaweblog_username, require_openapi_token,
+    resolve_openapi_token,
 };
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
@@ -27,7 +28,8 @@ pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> 
         UserAction::Login {
             token,
             metaweblog_token,
-        } => handle_login(token, metaweblog_token, ctx).await,
+            metaweblog_username,
+        } => handle_login(token, metaweblog_token, metaweblog_username, ctx).await,
         UserAction::Logout => handle_logout(ctx),
         UserAction::Status => handle_status(ctx).await,
         UserAction::Token => handle_print_token(ctx),
@@ -37,14 +39,17 @@ pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> 
 async fn handle_login(
     token: Option<String>,
     metaweblog_token: Option<String>,
+    metaweblog_username: Option<String>,
     ctx: &mut Context,
 ) -> Result<()> {
-    if token.is_none() && metaweblog_token.is_none() {
+    if token.is_none() && metaweblog_token.is_none() && metaweblog_username.is_none() {
         return Err(Error::Usage(
-            "请提供 OpenAPI token 和/或 --metaweblog-token。".into(),
+            "provide an OpenAPI token, --metaweblog-token, and/or --metaweblog-username.".into(),
         ));
     }
 
+    let saved_token = metaweblog_token.is_some();
+    let saved_username = metaweblog_username.is_some();
     let mut cache = ctx.cache.clone();
 
     if let Some(pat) = token {
@@ -65,9 +70,7 @@ async fn handle_login(
         let name = user.display_name.clone();
         cache.apply_user_info(&user);
         cache.token = pat;
-        if let Some(mw) = metaweblog_token {
-            cache.metaweblog_token = mw;
-        }
+        merge_optional_metaweblog(&mut cache, metaweblog_token, metaweblog_username);
         ctx.save_cache(&cache)?;
         ctx.cache = cache;
         ctx.refresh_openapi_client()?;
@@ -78,29 +81,57 @@ async fn handle_login(
             ctx.terminal
                 .writeln(format!("🎉 欢迎，{}！", name.bright_green()))
         }
-    } else if let Some(mw) = metaweblog_token {
+    } else {
         // MetaWeblog-only update: merge into existing file credentials.
-        cache.metaweblog_token = mw;
+        merge_optional_metaweblog(&mut cache, metaweblog_token, metaweblog_username);
         ctx.save_cache(&cache)?;
         ctx.cache = cache;
 
         if ctx.json {
             #[derive(Serialize)]
             struct MetaweblogSaved {
+                #[serde(skip_serializing_if = "skip_false")]
                 metaweblog_token_saved: bool,
+                #[serde(skip_serializing_if = "skip_false")]
+                metaweblog_username_saved: bool,
             }
             ctx.terminal.write_json(&MetaweblogSaved {
-                metaweblog_token_saved: true,
+                metaweblog_token_saved: saved_token,
+                metaweblog_username_saved: saved_username,
             })
+        } else if saved_token && saved_username {
+            ctx.terminal
+                .writeln("Saved MetaWeblog token and username to ~/.cnblogs/token.".bright_green())
+        } else if saved_username {
+            ctx.terminal
+                .writeln("Saved MetaWeblog username to ~/.cnblogs/token.".bright_green())
         } else {
             ctx.terminal
                 .writeln("已保存 MetaWeblog token 到 ~/.cnblogs/token。".bright_green())
         }
-    } else {
-        Err(Error::Usage(
-            "请提供 OpenAPI token 和/或 --metaweblog-token。".into(),
-        ))
     }
+}
+
+/// Write `MetaWeblog` fields only when the login flag was present.
+fn merge_optional_metaweblog(
+    cache: &mut Cache,
+    metaweblog_token: Option<String>,
+    metaweblog_username: Option<String>,
+) {
+    if let Some(token) = metaweblog_token {
+        cache.metaweblog_token = token;
+    }
+    if let Some(username) = metaweblog_username {
+        cache.metaweblog_username = username;
+    }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires fn(&T) -> bool"
+)]
+const fn skip_false(value: &bool) -> bool {
+    !*value
 }
 
 fn handle_print_token(ctx: &mut Context) -> Result<()> {
@@ -144,20 +175,25 @@ async fn handle_status(ctx: &mut Context) -> Result<()> {
 }
 
 fn write_status_unauthenticated(ctx: &mut Context, source: TokenSource) -> Result<()> {
+    let metaweblog_username = configured_metaweblog_username(&ctx.cache);
     if ctx.json {
         #[derive(Serialize)]
-        struct StatusBody {
+        struct StatusBody<'a> {
             authenticated: bool,
             token_source: TokenSource,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            metaweblog_username: Option<&'a str>,
         }
         ctx.terminal.write_json(&StatusBody {
             authenticated: false,
             token_source: source,
+            metaweblog_username: metaweblog_username.as_deref(),
         })
     } else {
         ctx.terminal.writeln(format!(
             "未登录。请设置环境变量 {ENV_OPENAPI_TOKEN}，或运行 `cnblogs user login <token>`。"
-        ))
+        ))?;
+        write_configured_metaweblog_username(ctx, metaweblog_username.as_deref())
     }
 }
 
@@ -166,6 +202,7 @@ fn write_status_authenticated(
     source: TokenSource,
     user: &UserInfo,
 ) -> Result<()> {
+    let metaweblog_username = configured_metaweblog_username(&ctx.cache);
     if ctx.json {
         #[derive(Serialize)]
         struct StatusBody<'a> {
@@ -173,24 +210,36 @@ fn write_status_authenticated(
             token_source: TokenSource,
             #[serde(flatten)]
             user: &'a UserInfo,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            metaweblog_username: Option<&'a str>,
         }
         ctx.terminal.write_json(&StatusBody {
             authenticated: true,
             token_source: source,
             user,
+            metaweblog_username: metaweblog_username.as_deref(),
         })
     } else {
         ctx.terminal.writeln(format!(
             "已登录（token_source={}）",
             source.as_str().bright_cyan()
         ))?;
-        ctx.terminal.writeln(user.format_user_info())
+        ctx.terminal.writeln(user.format_user_info())?;
+        write_configured_metaweblog_username(ctx, metaweblog_username.as_deref())
+    }
+}
+
+fn write_configured_metaweblog_username(ctx: &mut Context, configured: Option<&str>) -> Result<()> {
+    if let Some(name) = configured {
+        ctx.terminal.writeln(format!("MetaWeblog username: {name}"))
+    } else {
+        Ok(())
     }
 }
 
 fn handle_logout(ctx: &mut Context) -> Result<()> {
     ctx.clean()?;
-    ctx.cache = crate::shared::config::Cache::default();
+    ctx.cache = Cache::default();
     ctx.refresh_openapi_client()?;
     if ctx.json {
         #[derive(Serialize)]
@@ -200,7 +249,7 @@ fn handle_logout(ctx: &mut Context) -> Result<()> {
         ctx.terminal.write_json(&LoggedOut { logged_out: true })
     } else {
         ctx.terminal.writeln(
-            "已清除 ~/.cnblogs/token（环境变量 CNBLOGS_TOKEN / CNBLOGS_METAWEBLOG_TOKEN / CNBLOGS_BLOG_APP 不受影响）。",
+            "已清除 ~/.cnblogs/token（环境变量 CNBLOGS_TOKEN / CNBLOGS_METAWEBLOG_TOKEN / CNBLOGS_METAWEBLOG_USERNAME / CNBLOGS_BLOG_APP 不受影响）。",
         )
     }
 }
@@ -288,14 +337,36 @@ mod tests {
             username: "Old".into(),
             token: "file-pat".into(),
             metaweblog_token: "file-mw".into(),
+            metaweblog_username: "file-login".into(),
         };
         cache.apply_user_info(&user);
 
         assert_eq!(cache.token, "file-pat");
         assert_eq!(cache.metaweblog_token, "file-mw");
+        assert_eq!(cache.metaweblog_username, "file-login");
         assert_eq!(cache.id, 42);
         assert_eq!(cache.blog_app, "ada");
         assert_eq!(cache.username, "Ada");
+    }
+
+    #[test]
+    fn login_merge_preserves_omitted_metaweblog_fields() {
+        let mut cache = Cache {
+            metaweblog_token: "keep-mw".into(),
+            metaweblog_username: "keep-login".into(),
+            ..Cache::default()
+        };
+        merge_optional_metaweblog(&mut cache, None, None);
+        assert_eq!(cache.metaweblog_token, "keep-mw");
+        assert_eq!(cache.metaweblog_username, "keep-login");
+
+        merge_optional_metaweblog(&mut cache, Some("new-mw".into()), None);
+        assert_eq!(cache.metaweblog_token, "new-mw");
+        assert_eq!(cache.metaweblog_username, "keep-login");
+
+        merge_optional_metaweblog(&mut cache, None, Some("new-login".into()));
+        assert_eq!(cache.metaweblog_token, "new-mw");
+        assert_eq!(cache.metaweblog_username, "new-login");
     }
 
     #[test]
@@ -318,5 +389,6 @@ mod tests {
         let cache = Cache::from(user);
         assert_eq!(cache.token, "");
         assert_eq!(cache.metaweblog_token, "");
+        assert_eq!(cache.metaweblog_username, "");
     }
 }

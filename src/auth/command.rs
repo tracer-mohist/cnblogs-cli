@@ -15,11 +15,12 @@ pub(crate) enum UserAction {
     Follower(FollowArg),
     /// List following
     Following(FollowArg),
-    /// Login: write an `OpenAPI` PAT and/or `MetaWeblog` token.
+    /// Login: write an `OpenAPI` PAT, `MetaWeblog` token, and/or username.
     ///
     /// `OpenAPI`: `cnblogs user login <PAT>`
-    /// `MetaWeblog`: `cnblogs user login --metaweblog-token <TOKEN>`
-    /// Both may be provided together.
+    /// `MetaWeblog` token: `cnblogs user login --metaweblog-token <TOKEN>`
+    /// `MetaWeblog` username: `cnblogs user login --metaweblog-username <USERNAME>`
+    /// Any combination may be provided together. Omitted fields are preserved.
     Login {
         /// `OpenAPI` personal access token (`CNBLOGS_TOKEN` / Bearer PAT)
         #[clap(value_parser = NonEmptyStringValueParser::new())]
@@ -27,6 +28,9 @@ pub(crate) enum UserAction {
         /// `MetaWeblog` access token (distinct from the `OpenAPI` PAT)
         #[clap(long = "metaweblog-token", value_parser = NonEmptyStringValueParser::new())]
         metaweblog_token: Option<String>,
+        /// `MetaWeblog` XML-RPC login name (often different from `blog_app`)
+        #[clap(long = "metaweblog-username", value_parser = NonEmptyStringValueParser::new())]
+        metaweblog_username: Option<String>,
     },
     /// Logout (clears `~/.cnblogs/token` only; environment variables are untouched)
     Logout,

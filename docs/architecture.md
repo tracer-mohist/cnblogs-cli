@@ -48,12 +48,13 @@ src/
 
 ## Credentials
 
-Two independent secrets (do not interchange):
+Two independent secrets (do not interchange the tokens):
 
 | Kind | Env (wins) | File field in `~/.cnblogs/token` |
 |------|------------|-----------------------------------|
 | OpenAPI PAT | `CNBLOGS_TOKEN` | `token` |
-| MetaWeblog | `CNBLOGS_METAWEBLOG_TOKEN` | `metaweblog_token` (optional) |
+| MetaWeblog token | `CNBLOGS_METAWEBLOG_TOKEN` | `metaweblog_token` (optional) |
+| MetaWeblog username | `CNBLOGS_METAWEBLOG_USERNAME` | `metaweblog_username` (optional, not a secret) |
 | Blog app | `CNBLOGS_BLOG_APP` (fallback) | `blog_app` (preferred when non-empty) |
 | OpenAPI base URL | `CNBLOGS_OPENAPI_BASE_URL` (optional; default `https://api.cnblogs.com/api`) | — |
 | MetaWeblog base URL | `CNBLOGS_METAWEBLOG_BASE_URL` (optional; default `https://rpc.cnblogs.com/metaweblog`) | — |
@@ -64,7 +65,19 @@ resolved bases. When either override is `http://…`, the HTTP client allows
 cleartext so fixtures can bind `127.0.0.1:0` without TLS.
 
 - File/dir modes on Unix: `0600` / `0700` when creating or rewriting.
-- `user status` refreshes profile fields and **must not** clear stored secrets.
+- `user status` refreshes profile fields and **must not** clear stored secrets
+  or `metaweblog_username`. `user login` preserves `metaweblog_token` and
+  `metaweblog_username` when those flags are omitted. `--metaweblog-username`
+  may be set alone or with `--metaweblog-token` / the OpenAPI PAT.
+- The MetaWeblog XML-RPC **username** parameter is the login name, which is
+  often different from `blog_app` and from the OpenAPI display name. Resolution
+  for that parameter only: non-empty `CNBLOGS_METAWEBLOG_USERNAME`, else
+  non-empty cached `metaweblog_username`, else `blog_app`. The endpoint stays
+  `{metaweblog_base}/{blog_app}` (that path segment is the blog id). Dry-run
+  prints the resolved username and still redacts `password` as `***`.
+- `user status` (human and `--json`) includes `metaweblog_username` when that
+  name is configured. The field is omitted when it is not. Existing status
+  fields stay the same.
 - `user logout` clears the file only; env vars are untouched.
 - Missing credentials for a required operation → `Error::Auth` (exit `3`) and
   name the env var / login flag to set.
@@ -115,6 +128,7 @@ lives in `auth/`, users still run `cnblogs user …`.
 - Write helpers (`shared/write_guard.rs`): `--dry-run` emits
   `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
   ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.
+  `post delete` checks `--dry-run` before `--yes`, matching `ing delete`.
 - `post create` / `update` / `delete` use MetaWeblog. Markdown files may start
   with a **YAML subset** front matter (`---` … `---`): only `title`,
   `categories`, `tags`, `draft` (strings / string lists / bool). No nested
@@ -129,6 +143,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   stdin. `post list --include-drafts` uses `metaWeblog.getRecentPosts`;
   `post show --full` uses `metaWeblog.getPost` (draft-capable reads with
   metadata). Default `post list` / `post show` stay on OpenAPI.
+  `GET /api/blogposts/{id}/body` may return HTTP 200 with an empty body or
+  JSON `null` for a missing id; `post show` maps that to `Error::NotFound`
+  (`post {id} not found`, exit 4), not `Error::Decode`.
   `post show --comments` lists OpenAPI comments (same as `post comment list`).
 - `category list` / `create` use MetaWeblog (`getCategories` / `wp.newCategory`).
   List **omits system markers** such as `[Markdown]` and `[发布至博客园首页]`

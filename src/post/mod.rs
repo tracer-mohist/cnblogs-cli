@@ -7,7 +7,9 @@ pub(crate) mod write;
 
 use owo_colors::OwoColorize;
 
-use crate::shared::config::{require_blog_app, require_metaweblog_token};
+use crate::shared::config::{
+    require_blog_app, require_metaweblog_token, resolve_metaweblog_username,
+};
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::json_out::DeletedBody;
@@ -44,7 +46,7 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let prepared = prepare_post_for_create(&source, &arg.flags)?;
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let target = MetaWeblogClient::endpoint(&blog_app);
     let params = new_post_params(&username, &password, &prepared)?;
 
@@ -75,7 +77,7 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
     let mut prepared = prepare_post_for_update(&source, &arg.flags)?;
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let target = MetaWeblogClient::endpoint(&blog_app);
 
     // Dry-run never calls getPost; KeepExisting → publish: "unchanged".
@@ -120,10 +122,13 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
-    require_yes(arg.yes)?;
+    // `--dry-run` is checked before `--yes`, matching `ing delete`.
+    if !arg.dry_run {
+        require_yes(arg.yes)?;
+    }
     let blog_app = require_blog_app(&ctx.cache)?;
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let target = MetaWeblogClient::endpoint(&blog_app);
     let params = delete_post_params(arg.id, &username, &password);
 
@@ -195,7 +200,7 @@ async fn handle_list_include_drafts(arg: ListArgs, ctx: &mut Context) -> Result<
         None => require_blog_app(&ctx.cache)?,
     };
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let params = get_recent_posts_params(&username, &password, arg.page_size);
     let value = MetaWeblogClient::new(&ctx.client)
         .call(&blog_app, "metaWeblog.getRecentPosts", &params, None)
@@ -334,7 +339,7 @@ async fn handle_show_full(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
         None => require_blog_app(&ctx.cache)?,
     };
     let password = require_metaweblog_token(&ctx.cache)?;
-    let username = blog_app.clone();
+    let username = resolve_metaweblog_username(&ctx.cache, &blog_app);
     let value = MetaWeblogClient::new(&ctx.client)
         .call(
             &blog_app,

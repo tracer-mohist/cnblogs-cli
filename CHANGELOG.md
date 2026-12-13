@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional MetaWeblog XML-RPC login name, separate from `blog_app` and the
+  OpenAPI display name. Username resolution is non-empty
+  `CNBLOGS_METAWEBLOG_USERNAME`, then file field `metaweblog_username`, then
+  `blog_app`. Set the file field with
+  `cnblogs user login --metaweblog-username <USERNAME>` (alone or together
+  with `--metaweblog-token` / the OpenAPI PAT). Omitted login flags are kept.
+  The endpoint stays `{metaweblog_base}/{blog_app}`. `user status` includes
+  `metaweblog_username` when that name is configured. Dry-run prints the
+  resolved username and still redacts the password as `***`.
+
+### Fixed
+
+- `post delete --dry-run` no longer requires `--yes` (same check order as
+  `ing delete`).
+- `post show` treats HTTP 200 with an empty body or JSON `null` from
+  `GET /api/blogposts/{id}/body` as not found (exit 4) instead of a decode
+  error (exit 7).
+
 ## [1.1.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.0.0...v1.1.0) - 2026-12-13
 
 ### Added

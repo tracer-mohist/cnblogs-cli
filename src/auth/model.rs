@@ -31,6 +31,7 @@ impl From<UserInfo> for Cache {
             username: value.display_name,
             token: String::new(),
             metaweblog_token: String::new(),
+            metaweblog_username: String::new(),
         }
     }
 }
