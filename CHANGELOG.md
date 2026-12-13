@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.1.0...v1.2.0) - 2026-12-13
+
+### Added
+
+- support separate MetaWeblog username and fix post delete/show edge cases ([#33](https://github.com/tracer-mohist/cnblogs-cli/pull/33))
+
 ### Added
 
 - Optional MetaWeblog XML-RPC login name, separate from `blog_app` and the
