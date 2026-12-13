@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.0.0...v1.1.0) - 2026-12-13
+
+### Added
+
+- support draft and metadata reads in post list and show ([#30](https://github.com/tracer-mohist/cnblogs-cli/pull/30))
+
+### Fixed
+
+- wire ing --is-private, add write guards, and clean up CLI help ([#31](https://github.com/tracer-mohist/cnblogs-cli/pull/31))
+
+### Other
+
+- add deterministic loopback HTTP and XML-RPC integration tests ([#32](https://github.com/tracer-mohist/cnblogs-cli/pull/32))
+
 ### Added
 
 - `post list --include-drafts` via MetaWeblog `getRecentPosts` so drafts created
