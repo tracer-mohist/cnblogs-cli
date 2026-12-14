@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
 use serde::Serialize;
 
-use crate::cli::validate_non_zero_id;
+use crate::cli::{validate_non_zero_id, validate_post_id};
 
 #[derive(Debug, Args)]
 pub(crate) struct PostCommand {
@@ -46,9 +46,9 @@ pub(crate) enum CommentAction {
 #[derive(Debug, Args, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CommentListArgs {
-    /// Post id
+    /// Post id (`1..=2147483647`)
     #[serde(skip)]
-    #[clap(value_parser = validate_non_zero_id)]
+    #[clap(value_parser = validate_post_id)]
     pub(crate) id: u64,
 
     /// Blog app / blog name (`blog_app`); default from cache or `CNBLOGS_BLOG_APP`
@@ -67,8 +67,8 @@ pub(crate) struct CommentListArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct CommentCreateArgs {
-    /// Post id
-    #[clap(value_parser = validate_non_zero_id)]
+    /// Post id (`1..=2147483647`)
+    #[clap(value_parser = validate_post_id)]
     pub(crate) id: u64,
 
     /// Comment body
@@ -126,8 +126,8 @@ pub(crate) struct CreateArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct UpdateArgs {
-    /// Post id to update
-    #[clap(value_parser = validate_non_zero_id)]
+    /// Post id to update (`1..=2147483647`)
+    #[clap(value_parser = validate_post_id)]
     pub(crate) id: u64,
     /// Local Markdown file, or `-` to read from stdin (optional YAML-subset front matter).
     /// Omit to change only metadata or publish flags.
@@ -138,8 +138,8 @@ pub(crate) struct UpdateArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct DeleteArgs {
-    /// Post id to delete
-    #[clap(value_parser = validate_non_zero_id)]
+    /// Post id to delete (`1..=2147483647`)
+    #[clap(value_parser = validate_post_id)]
     pub(crate) id: u64,
     /// Required confirmation for delete
     #[arg(long = "yes")]
@@ -186,9 +186,9 @@ pub(crate) struct ListArgs {
 /// Show a post body (`OpenAPI`), full write-API metadata, or comments.
 #[derive(Debug, Args, Serialize)]
 pub(crate) struct ShowArgs {
-    /// Post id
+    /// Post id (`1..=2147483647`)
     #[serde(skip)]
-    #[clap(value_parser = validate_non_zero_id, required = true)]
+    #[clap(value_parser = validate_post_id, required = true)]
     pub(crate) id: u64,
 
     /// Blog app / blog name (`blog_app`); used for `--comments` and `--full`
@@ -230,8 +230,8 @@ pub(crate) struct ReplayArgs {
     #[clap(value_parser = NonEmptyStringValueParser::new(), required = true)]
     pub(crate) content: String,
 
-    /// Post id
-    #[arg(long, value_parser = validate_non_zero_id, required = true)]
+    /// Post id (`1..=2147483647`)
+    #[arg(long, value_parser = validate_post_id, required = true)]
     pub(crate) id: u64,
 
     /// Blog app / blog name

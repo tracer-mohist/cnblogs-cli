@@ -17,8 +17,77 @@ pub(crate) async fn list_someone_post(
 
 pub(crate) async fn show_post_body(c: &ApiClient, id: u64) -> Result<String> {
     let url = format!("{}/{id}/body", urls::blog_post_prefix());
-    let text = c.get(url).text().await?;
+    let text = match c.get(url).text().await {
+        Ok(text) => text,
+        Err(err) => return Err(map_rejected_post_http(id, err)),
+    };
     decode_post_body(id, &text)
+}
+
+/// Load write-API `GET /posts/{id}` text. HTTP 400 maps to not found; 500 does not.
+pub(crate) async fn show_post_full_text(c: &ApiClient, id: u64) -> Result<String> {
+    match write_get_text(c, &format!("posts/{id}")).await {
+        Ok(text) => Ok(text),
+        Err(err) => Err(map_rejected_post_http(id, err)),
+    }
+}
+
+/// HTTP 400 for a post id is treated as not found. HTTP 500 is left as `api`
+/// so callers can confirm absence via the other show endpoint before mapping.
+fn map_rejected_post_http(id: u64, err: Error) -> Error {
+    match err {
+        Error::Api {
+            status: Some(400), ..
+        } => Error::NotFound(format!("post {id} not found")),
+        other => other,
+    }
+}
+
+/// True when write `GET /posts/{id}` shows the post is missing (404/400, empty,
+/// `null`, or JSON without a `blogPost`). Non-JSON bodies and other errors do
+/// not confirm absence.
+pub(crate) async fn confirm_absent_via_write(c: &ApiClient, id: u64) -> bool {
+    match write_get_text(c, &format!("posts/{id}")).await {
+        Err(
+            Error::NotFound(_)
+            | Error::Api {
+                status: Some(400), ..
+            },
+        ) => true,
+        Err(_) => false,
+        Ok(text) => write_body_confirms_absent(&text),
+    }
+}
+
+fn write_body_confirms_absent(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed == "null" {
+        return true;
+    }
+    match serde_json::from_str::<Value>(trimmed) {
+        Ok(value) => value.get("blogPost").is_none_or(Value::is_null),
+        Err(_) => false,
+    }
+}
+
+/// True when `OpenAPI` `GET …/blogposts/{id}/body` shows the post is missing
+/// (404/400, empty, or JSON `null`). A present HTML string body, non-JSON
+/// garbage, and other HTTP errors do not confirm absence.
+pub(crate) async fn confirm_absent_via_openapi(c: &ApiClient, id: u64) -> bool {
+    let url = format!("{}/{id}/body", urls::blog_post_prefix());
+    match c.get(url).text().await {
+        Err(
+            Error::NotFound(_)
+            | Error::Api {
+                status: Some(400), ..
+            },
+        ) => true,
+        Err(_) => false,
+        Ok(text) => {
+            let trimmed = text.trim();
+            trimmed.is_empty() || trimmed == "null"
+        }
+    }
 }
 
 /// `GET /api/blogposts/{id}/body` returns HTTP 200 with an empty body or JSON
@@ -167,5 +236,49 @@ mod tests {
     fn json_string_body_decodes_html() {
         let html = decode_post_body(7, r#"  "<p>Hi</p>"  "#).unwrap();
         assert_eq!(html, "<p>Hi</p>");
+    }
+
+    #[test]
+    fn http_400_maps_to_not_found() {
+        let err = map_rejected_post_http(
+            99,
+            Error::Api {
+                message: "Bad Request".into(),
+                status: Some(400),
+            },
+        );
+        match err {
+            Error::NotFound(message) => assert_eq!(message, "post 99 not found"),
+            other => panic!("expected NotFound, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn http_500_stays_api() {
+        let err = map_rejected_post_http(
+            99,
+            Error::Api {
+                message: "Internal Server Error".into(),
+                status: Some(500),
+            },
+        );
+        match err {
+            Error::Api {
+                message,
+                status: Some(500),
+            } => assert_eq!(message, "Internal Server Error"),
+            other => panic!("expected Api 500, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn write_empty_null_or_missing_blog_post_confirms_absent() {
+        assert!(write_body_confirms_absent(""));
+        assert!(write_body_confirms_absent("null"));
+        assert!(write_body_confirms_absent("{}"));
+        assert!(write_body_confirms_absent(r#"{"blogPost":null}"#));
+        assert!(!write_body_confirms_absent(r#"{"blogPost":{"id":1}}"#));
+        assert!(!write_body_confirms_absent("undefined"));
+        assert!(!write_body_confirms_absent("<html>"));
     }
 }
