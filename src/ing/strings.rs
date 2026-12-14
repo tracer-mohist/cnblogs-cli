@@ -7,7 +7,7 @@ use crate::shared::error::{Error, Result};
 fn at_people_regex() -> &'static regex::Regex {
     static AT_PEOPLE_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
         #[expect(clippy::expect_used, reason = "fixed regex pattern for @-mentions")]
-        regex::Regex::new(r"<a\s+[^>]*>([^<]*)</a>").expect("无效的 @ 人员正则表达式")
+        regex::Regex::new(r"<a\s+[^>]*>([^<]*)</a>").expect("invalid @-mention regex")
     });
     &AT_PEOPLE_REGEX
 }
@@ -16,13 +16,12 @@ fn icon_alt_regex() -> &'static regex::Regex {
     static ICON_ALT_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
         #[expect(clippy::expect_used, reason = "fixed regex pattern for icon alt text")]
         regex::Regex::new(r#"<img[^>]*alt\s*=\s*["']([^"']*)["'][^>]*>"#)
-            .expect("无效的图标正则表达式")
+            .expect("invalid icon alt regex")
     });
     &ICON_ALT_REGEX
 }
 
-/// 如果文本中还有a标签链接，则进一步处理，将超链接替换成链接内容，
-/// 主要是针对@xxx情况。
+/// Replace remaining `<a>` tags with their link text (mainly `@user` mentions).
 pub(crate) trait ExtractAtPeople {
     fn extract_name(self) -> Result<String>;
 }
@@ -41,10 +40,10 @@ impl ExtractAtPeople for String {
         for caps in re.captures_iter(&self) {
             let m = caps
                 .get(0)
-                .ok_or_else(|| Error::Decode("未找到匹配项".into()))?;
+                .ok_or_else(|| Error::Decode("no regex match".into()))?;
             let link_text = caps
                 .get(1)
-                .ok_or_else(|| Error::Decode("未找到链接文本".into()))?;
+                .ok_or_else(|| Error::Decode("missing link text".into()))?;
 
             if let Some(part) = self.get(last_end..m.start()) {
                 output.push_str(part);
@@ -76,7 +75,7 @@ impl ExtractIconAlt for String {
         if let Some(caps) = re.captures(&self) {
             let alt_text = caps
                 .get(1)
-                .ok_or_else(|| Error::Decode("未找到 alt 文本".into()))?
+                .ok_or_else(|| Error::Decode("missing alt text".into()))?
                 .as_str();
 
             if alt_text.contains("VIP") {

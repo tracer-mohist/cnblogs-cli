@@ -36,7 +36,7 @@ pub(crate) fn parse_rfc3339_or_cnblogs_naive(s: &str) -> Result<Timestamp, Strin
         return civil_to_cnblogs_timestamp(civil).map_err(|err| err.to_string());
     }
 
-    Err(format!("无效的时间格式: {s}"))
+    Err(format!("invalid datetime format: {s}"))
 }
 
 fn format_zoned_rfc3339(zdt: &ZonedDateTime) -> Result<String, String> {

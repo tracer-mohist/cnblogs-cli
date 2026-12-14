@@ -47,7 +47,7 @@ impl Cache {
 }
 
 impl UserInfo {
-    /// 提取公共的用户信息格式化逻辑
+    /// Shared human-mode formatting for user profile fields.
     pub(crate) fn format_user_info(&self) -> String {
         let mut info = Vec::new();
 
@@ -57,14 +57,14 @@ impl UserInfo {
             self.display_name.clone().blue().to_string()
         });
 
-        info.push(format!("ID：{}", self.account_id));
-        info.push(format!("加入时间：{}", self.joined));
-        info.push(format!("博客：https://www.cnblogs.com/{}", self.blog_app));
-        info.push("📊 数据统计".into());
-        info.push(format!("├─ 关注：{} 人 ", self.following_count));
-        info.push(format!("├─ 粉丝：{} 人 ", self.follower_count));
+        info.push(format!("ID: {}", self.account_id));
+        info.push(format!("Joined: {}", self.joined));
+        info.push(format!("Blog: https://www.cnblogs.com/{}", self.blog_app));
+        info.push("Stats".into());
+        info.push(format!("|- Following: {} ", self.following_count));
+        info.push(format!("|- Followers: {} ", self.follower_count));
         if !self.seniority.is_empty() {
-            info.push(format!("└─ 园龄：{}", self.seniority));
+            info.push(format!("`- Seniority: {}", self.seniority));
         }
         info.join("\n")
     }
@@ -88,7 +88,7 @@ impl FollowInfo {
             blog = self
                 .blog_app
                 .as_ref()
-                .map_or("无博客".red().to_string(), |app| format!(
+                .map_or("no blog".red().to_string(), |app| format!(
                     "https://www.cnblogs.com/{app}"
                 )
                 .blue()

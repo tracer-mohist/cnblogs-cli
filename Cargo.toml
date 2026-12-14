@@ -2,7 +2,7 @@
 name = "cnblogs"
 # Version is bumped by release-plz on the release PR; merging that PR tags vMAJOR.MINOR.PATCH.
 version = "2.0.0"
-description = "Headless, agent-first command line tool for Cnblogs (博客园)"
+description = "Headless, agent-first command line tool for Cnblogs"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

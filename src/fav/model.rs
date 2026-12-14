@@ -23,7 +23,7 @@ pub(crate) struct FavInfo {
 impl FavInfo {
     pub(crate) fn into_format(self) -> Result<String> {
         Ok(format!(
-            "{title}   [#{id}][收藏@ {date}]\n{link}\n",
+            "{title}   [#{id}][saved@ {date}]\n{link}\n",
             title = self.title.bold().cyan(),
             id = self.wz_link_id.bright_green(),
             date = self.date_added.as_time_age()?,

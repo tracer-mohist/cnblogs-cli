@@ -61,10 +61,10 @@ pub(crate) fn format_time_age(then: &ZonedDateTime, now: &ZonedDateTime) -> Stri
 
     let seconds = now.timestamp().as_second() - then.timestamp().as_second();
     match seconds {
-        secs if secs < 60 => format!("[{secs}秒前]"),
-        secs if secs < 3600 => format!("[{}分钟前]", secs / 60),
-        secs if secs < 86_400 => format!("[{}小时前]", secs / 3600),
-        secs if secs < 604_800 => format!("[{}天前]", secs / 86_400),
+        secs if secs < 60 => format!("[{secs}s ago]"),
+        secs if secs < 3600 => format!("[{}m ago]", secs / 60),
+        secs if secs < 86_400 => format!("[{}h ago]", secs / 3600),
+        secs if secs < 604_800 => format!("[{}d ago]", secs / 86_400),
         _ => format_calendar(then),
     }
 }
@@ -72,10 +72,9 @@ pub(crate) fn format_time_age(then: &ZonedDateTime, now: &ZonedDateTime) -> Stri
 fn format_calendar(zdt: &ZonedDateTime) -> String {
     #[expect(
         clippy::expect_used,
-        reason = "strftime pattern is a compile-time constant ASCII/Chinese literal"
+        reason = "strftime pattern is a compile-time constant ASCII literal"
     )]
-    strtime::format("[%y年%m月%d日 %H:%M]", zdt)
-        .expect("constant strftime pattern for calendar age")
+    strtime::format("[%y-%m-%d %H:%M]", zdt).expect("constant strftime pattern for calendar age")
 }
 
 #[cfg(test)]
@@ -99,15 +98,15 @@ mod tests {
         let now = plus_eight(2026, 3, 15, 12, 0, 0);
         assert_eq!(
             format_time_age(&plus_eight(2026, 3, 15, 11, 57, 0), &now),
-            "[3分钟前]"
+            "[3m ago]"
         );
         assert_eq!(
             format_time_age(&plus_eight(2026, 3, 15, 10, 0, 0), &now),
-            "[2小时前]"
+            "[2h ago]"
         );
         assert_eq!(
             format_time_age(&plus_eight(2026, 3, 13, 12, 0, 0), &now),
-            "[2天前]"
+            "[2d ago]"
         );
     }
 
@@ -116,11 +115,11 @@ mod tests {
         let now = plus_eight(2026, 3, 15, 12, 0, 0);
         assert_eq!(
             format_time_age(&plus_eight(2026, 3, 1, 8, 30, 0), &now),
-            "[26年03月01日 08:30]"
+            "[26-03-01 08:30]"
         );
         assert_eq!(
             format_time_age(&plus_eight(2025, 12, 31, 23, 59, 0), &now),
-            "[25年12月31日 23:59]"
+            "[25-12-31 23:59]"
         );
     }
 

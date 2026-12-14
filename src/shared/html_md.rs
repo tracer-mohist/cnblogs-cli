@@ -13,6 +13,7 @@ mod tests {
     use super::*;
 
     /// Representative Cnblogs-style post HTML (headings, links, code, lists).
+    /// CJK allow-list (#41): fixture mirrors server body content, not CLI labels.
     const CNBLOGS_SAMPLE: &str = r#"
 <h1>Android 模拟器 root 权限</h1>
 <p>前置： <code>adb</code>，Android Studio Emulator。</p>

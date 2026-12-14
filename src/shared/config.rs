@@ -109,7 +109,7 @@ pub(crate) fn require_openapi_token(cache: &Cache) -> Result<(String, TokenSourc
     match resolve_openapi_token(cache) {
         (Some(token), source) => Ok((token, source)),
         (None, _) => Err(Error::Auth(format!(
-            "缺少 OpenAPI 凭据。请设置环境变量 {ENV_OPENAPI_TOKEN}，或运行 `cnblogs user login <token>`。"
+            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login <token>`."
         ))),
     }
 }
@@ -117,7 +117,7 @@ pub(crate) fn require_openapi_token(cache: &Cache) -> Result<(String, TokenSourc
 pub(crate) fn require_blog_app(cache: &Cache) -> Result<String> {
     resolve_blog_app(cache).ok_or_else(|| {
         Error::Auth(format!(
-            "缺少博客名（blog_app）。请先 `cnblogs user login` / `user status` 写入缓存，或设置环境变量 {ENV_BLOG_APP}。"
+            "Missing blog name (blog_app). Run `cnblogs user login` / `user status` to cache it, or set {ENV_BLOG_APP}."
         ))
     })
 }
@@ -143,7 +143,7 @@ pub(crate) struct CacheDir {
 impl CacheDir {
     pub(crate) fn new() -> Result<Self> {
         let home_dir = std::env::home_dir()
-            .ok_or_else(|| Error::Io(format!("{}", "无法获取用户家目录，退出。".red())))?;
+            .ok_or_else(|| Error::Io(format!("{}", "Unable to resolve home directory.".red())))?;
         let cache_dir = PathBuf::from(CACHE_DIR);
         let cache_file = PathBuf::from(CACHE);
 
@@ -356,7 +356,7 @@ mod tests {
         // yields Auth when env is also empty. Call the parts helper for source,
         // and assert the public require_* message shape via formatting.
         let err = Error::Auth(format!(
-            "缺少 OpenAPI 凭据。请设置环境变量 {ENV_OPENAPI_TOKEN}，或运行 `cnblogs user login <token>`。"
+            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login <token>`."
         ));
         match &err {
             Error::Auth(msg) => {
