@@ -312,6 +312,52 @@ Files over **10 MiB** → Usage exit `2`.
 }
 ```
 
+## `skill`
+
+| Command | Success shape |
+|---------|----------------|
+| `skill` | Agent guide object (below) |
+
+Read-only self-discovery prompt. No network, no credential reads, no
+filesystem writes. Not a publish facade.
+
+```json
+{
+  "name": "cnblogs",
+  "summary": "…",
+  "side_effects": {
+    "writes_files": false,
+    "network": false,
+    "reads_credentials": false
+  },
+  "globals": [{"flag": "--json / -j", "purpose": "…"}],
+  "auth": {
+    "token_env": "CNBLOGS_TOKEN",
+    "token_file": "~/.cnblogs/token",
+    "blog_app_env": "CNBLOGS_BLOG_APP",
+    "write_api": "https://write.cnblogs.com/api",
+    "openapi": "https://api.cnblogs.com/api",
+    "write_headers": [
+      "Authorization: Bearer <CNBLOGS_TOKEN>",
+      "Authorization-Type: pat"
+    ]
+  },
+  "env_vars": [{"name": "CNBLOGS_TOKEN", "role": "credential", "purpose": "…"}],
+  "exit_codes": [{"code": 0, "meaning": "success"}],
+  "commands": [
+    {
+      "path": "post create",
+      "summary": "…",
+      "mutating": true,
+      "dry_run": true,
+      "needs_yes": false
+    }
+  ],
+  "agent_rules": ["…"],
+  "decision_guide": [{"goal": "…", "use": "…", "notes": "…"}]
+}
+```
+
 ## `news` / `fav`
 
 | Command | Success shape |

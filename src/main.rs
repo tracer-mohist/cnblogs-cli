@@ -24,6 +24,7 @@ mod ing;
 mod news;
 mod post;
 mod shared;
+mod skill;
 mod tag;
 
 use std::process::ExitCode;
@@ -121,6 +122,10 @@ where
 }
 
 async fn try_main(cli: Cli) -> Result<()> {
+    // skill is side-effect free: skip Context (which creates ~/.cnblogs).
+    if matches!(cli.commands, Commands::Skill) {
+        return skill::run(cli.json);
+    }
     let mut ctx = Context::new()?;
     ctx.json = cli.json;
     run(cli, &mut ctx).await
@@ -136,6 +141,7 @@ async fn run(cli: Cli, ctx: &mut Context) -> Result<()> {
         Commands::News(action) => news::endpoint(action, ctx).await,
         Commands::Post(action) => post::endpoint(action, ctx).await,
         Commands::Tag(action) => tag::endpoint(action, ctx).await,
+        Commands::Skill => skill::run(ctx.json),
     }
 }
 

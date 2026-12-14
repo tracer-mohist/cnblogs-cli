@@ -43,7 +43,8 @@ src/
 ├── ing/
 ├── post/
 ├── news/
-└── fav/
+├── fav/
+└── skill/                      # read-only agent guide (`cnblogs skill`); no network
 ```
 
 ## Credentials
@@ -75,7 +76,9 @@ Dry-run `target` values use the same resolved bases. When either override is
 
 Do **not** add empty domain directories until those commands exist. Comments
 stay as subcommands under `ing` / `post` until a real top-level `comment`
-command appears. `tag list` lives under `tag/`.
+command appears. `tag list` lives under `tag/`. `skill` is a read-only
+agent guide (stdout / `--json` only); it must not call the network, read
+credentials, or write files, and it is not a publish facade.
 
 `strings` helpers used only by闪存 live under `ing/`, not `shared/`.
 
