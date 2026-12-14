@@ -18,6 +18,8 @@ cargo build --release --bin cnblogs
 ## Use
 
 ```sh
+cnblogs skill          # agent self-discovery guide (no network)
+cnblogs skill --json
 cnblogs --help
 ```
 

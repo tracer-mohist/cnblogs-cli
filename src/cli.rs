@@ -39,6 +39,8 @@ pub(crate) enum Commands {
     Image(ImageCommand),
     News(NewsCommand),
     Fav(FaverateCommand),
+    /// Print a read-only agent usage and decision guide (no network, no files)
+    Skill,
 }
 
 /// Parse a non-zero positive id.
