@@ -32,7 +32,7 @@ impl IngInfo {
         let icon_tag = self.icons.extract_tag()?;
         let time = self.date_added.as_time_age()?;
         Ok(format!(
-            "{name}：{content}{icon_tag}{emoji:>4}{time}[#{id}]{lucky}{public}{sender}{comments}",
+            "{name}: {content}{icon_tag}{emoji:>4}{time}[#{id}]{lucky}{public}{sender}{comments}",
             name = self.user_display_name.blue(),
             content = content,
             icon_tag = icon_tag,
@@ -67,7 +67,7 @@ impl IngComment {
         let content = self.content.extract_name()?;
         let time = self.date_added.as_time_age()?;
         Ok(format!(
-            "{name}：{content}{emoji:>4}{time}[#{id}]",
+            "{name}: {content}{emoji:>4}{time}[#{id}]",
             name = self.user_display_name.blue(),
             content = content,
             emoji = "📎",

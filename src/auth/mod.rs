@@ -1,5 +1,4 @@
-//!
-//! 认证模块
+//! Auth / user commands.
 //!
 
 pub(crate) mod api;
@@ -181,7 +180,7 @@ async fn handle_followers(ctx: &mut Context, arg: FollowArg) -> Result<()> {
 
     ctx.terminal.writeln(
         format!(
-            "{} 人关注了您, 当前{}页，每页数量{}",
+            "{} followers, page {}, page size {}",
             followers.total_count, arg.page_index, arg.page_size
         )
         .bright_green(),
@@ -208,7 +207,7 @@ async fn handle_following(ctx: &mut Context, arg: FollowArg) -> Result<()> {
 
     ctx.terminal.writeln(
         format!(
-            "您关注了 {} 人, 当前{}页，每页数量{}",
+            "Following {} users, page {}, page size {}",
             following.total_count, arg.page_index, arg.page_size
         )
         .bright_green(),

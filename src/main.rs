@@ -1,4 +1,4 @@
-//! 博客园 API 和 CLI 的封装。
+//! Cnblogs API and CLI wrapper.
 // Binary-only crate. Targeted clippy allows below keep historical naming;
 // do not add a crate-wide dead_code allow.
 #![allow(

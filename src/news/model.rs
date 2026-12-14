@@ -23,7 +23,7 @@ pub(crate) struct NewsInfo {
 impl NewsInfo {
     pub(crate) fn into_format(self) -> Result<String> {
         Ok(format!(
-            "{title}\n{summary}\n[#{id}][posted@ {date}][浏览：{vc}][评论：{cc}][点赞：{dc}]\n",
+            "{title}\n{summary}\n[#{id}][posted@ {date}][views: {vc}][comments: {cc}][diggs: {dc}]\n",
             title = self.title.bold().cyan(),
             summary = self.summary,
             id = self.id.bright_green(),

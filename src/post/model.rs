@@ -23,19 +23,19 @@ pub(crate) struct PostInfo {
 impl PostInfo {
     pub(crate) fn into_format(self) -> String {
         let view_count = if self.view_count != 0 {
-            format!("[阅读数：{}]", self.view_count)
+            format!("[views: {}]", self.view_count)
         } else {
             String::new()
         };
 
         let comment_count = if self.comment_count != 0 {
-            format!("[评论数：{}]", self.comment_count)
+            format!("[comments: {}]", self.comment_count)
         } else {
             String::new()
         };
 
         let digg_count = if self.digg_count != 0 {
-            format!("[点赞数：{}]", self.digg_count)
+            format!("[diggs: {}]", self.digg_count)
         } else {
             String::new()
         };
@@ -208,6 +208,7 @@ pub(crate) struct CommentCreatedFlag {
 mod tests {
     use super::*;
 
+    // CJK allow-list (#41): OpenAPI-shaped fixture with server content literals.
     const A: &str = r#"[
     {
         "Id": 19276632,

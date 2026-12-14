@@ -3,7 +3,7 @@ use owo_colors::OwoColorize;
 
 pub(crate) fn tag_lucky(is_lucky: bool) -> String {
     if is_lucky {
-        "[幸运星]".yellow().to_string()
+        "[lucky]".yellow().to_string()
     } else {
         String::new()
     }
@@ -11,9 +11,9 @@ pub(crate) fn tag_lucky(is_lucky: bool) -> String {
 
 pub(crate) fn tag_public(is_private: bool) -> String {
     if is_private {
-        "[未公开]".yellow().to_string()
+        "[private]".yellow().to_string()
     } else {
-        "[公开]".blue().to_string()
+        "[public]".blue().to_string()
     }
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn tag_sender(i: u8) -> String {
 
 pub(crate) fn tag_comment_count(c: u64) -> String {
     if c > 0 {
-        format!("[{c}评论]")
+        format!("[{c} comments]")
     } else {
         String::new()
     }

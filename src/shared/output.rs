@@ -1,5 +1,4 @@
-//!
-//! 输出统一管理
+//! Terminal output helpers.
 //!
 
 use std::fmt::Display;
@@ -35,7 +34,7 @@ impl Terminal {
         Ok(())
     }
 
-    /// 打印信息（普通输出）
+    /// Write a line to stdout.
     pub(crate) fn writeln(&mut self, message: impl Display) -> Result<()> {
         writeln!(self.stdout, "{message}")?;
         Ok(())

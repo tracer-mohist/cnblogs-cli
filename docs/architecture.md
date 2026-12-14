@@ -80,7 +80,7 @@ command appears. `tag list` lives under `tag/`. `skill` is a read-only
 agent guide (stdout / `--json` only); it must not call the network, read
 credentials, or write files, and it is not a publish facade.
 
-`strings` helpers used only by闪存 live under `ing/`, not `shared/`.
+`strings` helpers used only by ings live under `ing/`, not `shared/`.
 
 ## Layering and dependencies
 
