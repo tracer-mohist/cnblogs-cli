@@ -20,16 +20,19 @@ use clap’s normal human output (not JSON).
 
 | Command | Success shape |
 |---------|----------------|
-| `user login <token>` | `UserInfo` object |
+| `user login` | `UserInfo` object (token from `CNBLOGS_TOKEN` or stdin; never argv) |
+| `user login --dry-run` | `{"dry_run":true,"method":"PUT","target":"~/.cnblogs/token","body"}` (`body.token` → `***`; no network / no write) |
 | `user status` | Auth status object (below) |
-| `user token` | `{"token":"...","token_source":"env\|file"}` |
+| `user token --reveal` | `{"token":"...","token_source":"env\|file"}` (refuses without `--reveal`) |
 | `user logout` | `{"logged_out":true}` (file cleared; env vars unchanged) |
+| `user logout --dry-run` | `{"dry_run":true,"method":"DELETE","target":"~/.cnblogs/token","body":{}}` (no write) |
 | `user follower` / `user following` | Page object (API has `total_count`) |
 
 OpenAPI PAT resolution: `CNBLOGS_TOKEN` > `~/.cnblogs/token` field `token`.
 The same token authorizes the write API. Missing credentials → Auth (exit `3`)
 naming `CNBLOGS_TOKEN`. Blog app: cache `blog_app` > `CNBLOGS_BLOG_APP`.
-Unknown keys in an existing credential file are ignored.
+Unknown keys in an existing credential file are ignored. Login intake prefers
+`CNBLOGS_TOKEN`, else a non-empty stdin pipe.
 
 `user status` when authenticated (includes `UserInfo` fields, no secret):
 
