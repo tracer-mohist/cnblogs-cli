@@ -7,6 +7,11 @@ use crate::shared::urls::{
     DEFAULT_OPENAPI, DEFAULT_WRITE_API, ENV_OPENAPI_BASE_URL, ENV_WRITE_API_BASE_URL,
 };
 
+/// Soft ceiling for the human guide (bytes). Drift/growth beyond this fails CI.
+pub(crate) const MAX_HUMAN_GUIDE_BYTES: usize = 8 * 1024;
+/// Soft ceiling for compact `--json` output (bytes).
+pub(crate) const MAX_JSON_GUIDE_BYTES: usize = 12 * 1024;
+
 /// Documented environment variables (names must match shared constants).
 pub(crate) const ENV_VARS: &[EnvVarDoc] = &[
     EnvVarDoc {

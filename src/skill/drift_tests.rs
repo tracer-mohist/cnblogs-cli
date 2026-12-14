@@ -8,7 +8,10 @@ use crate::cli::Cli;
 use crate::shared::config::{ENV_BLOG_APP, ENV_OPENAPI_TOKEN};
 use crate::shared::error::Error;
 use crate::shared::urls::{ENV_OPENAPI_BASE_URL, ENV_WRITE_API_BASE_URL};
-use crate::skill::guide::{COMMAND_ENTRIES, ENV_VARS, EXIT_CODES, TOP_LEVEL_COMMANDS, document};
+use crate::skill::guide::{
+    COMMAND_ENTRIES, ENV_VARS, EXIT_CODES, MAX_HUMAN_GUIDE_BYTES, MAX_JSON_GUIDE_BYTES,
+    TOP_LEVEL_COMMANDS, document,
+};
 
 #[test]
 fn top_level_commands_match_clap() {
@@ -117,6 +120,54 @@ fn guide_is_vendor_neutral_and_ascii() {
     }
     assert!(text.is_ascii(), "human skill output must be ASCII");
     assert!(json.is_ascii(), "json skill output must be ASCII");
+}
+
+#[test]
+fn guide_output_stays_bounded() {
+    let text = crate::skill::render_text();
+    let json = serde_json::to_string(&document()).expect("serialize skill json");
+    assert!(
+        text.len() <= MAX_HUMAN_GUIDE_BYTES,
+        "human skill guide is {} bytes; max is {MAX_HUMAN_GUIDE_BYTES}",
+        text.len()
+    );
+    assert!(
+        json.len() <= MAX_JSON_GUIDE_BYTES,
+        "json skill guide is {} bytes; max is {MAX_JSON_GUIDE_BYTES}",
+        json.len()
+    );
+}
+
+#[test]
+fn skill_is_leaf_with_no_facade_verbs() {
+    let root = Cli::command();
+    let skill = root
+        .find_subcommand("skill")
+        .expect("skill subcommand exists");
+    let nested: Vec<&str> = skill
+        .get_subcommands()
+        .filter(|child| !child.is_hide_set() && child.get_name() != "help")
+        .map(Command::get_name)
+        .collect();
+    assert!(
+        nested.is_empty(),
+        "skill must be a leaf prompt, found nested: {nested:?}"
+    );
+    for forbidden in [
+        "check",
+        "list",
+        "get",
+        "publish",
+        "update",
+        "delete",
+        "categories",
+        "upload",
+    ] {
+        assert!(
+            skill.find_subcommand(forbidden).is_none(),
+            "rejected skill facade verb present: {forbidden}"
+        );
+    }
 }
 
 #[test]
