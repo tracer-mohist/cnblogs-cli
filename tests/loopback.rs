@@ -468,6 +468,13 @@ async fn post_list_search_and_show_full() {
     assert_eq!(listed.stdout_json()["items"][0]["id"], 42);
     assert_eq!(listed.stdout_json()["items"][0]["is_draft"], true);
     assert_eq!(listed.stdout_json()["total_count"], 1);
+    // Default write list stays compatible: no taxonomy keys (#59).
+    assert!(
+        listed.stdout_json()["items"][0]
+            .get("category_ids")
+            .is_none()
+    );
+    assert!(listed.stdout_json()["items"][0].get("tags").is_none());
 
     let searched = CliCommand::new(&[
         "--json",
@@ -510,6 +517,52 @@ async fn post_list_search_and_show_full() {
         empty_desc.stdout_json()["auto_description"],
         "Server auto summary for public list"
     );
+    server.shutdown().await;
+}
+
+/// `--with-taxonomies` fills `category_ids` / `tags` from `GET /posts/{id}` (#59).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_list_with_taxonomies_matches_show_full() {
+    let server = LoopbackServer::start(router(write_post_mock)).await;
+    let base = server.write_api_base.clone();
+
+    let listed = CliCommand::new(&[
+        "--json",
+        "post",
+        "list",
+        "--include-drafts",
+        "--with-taxonomies",
+        "--page-size",
+        "5",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(listed.status, Some(0), "stderr={}", listed.stderr);
+    let item = &listed.stdout_json()["items"][0];
+    assert_eq!(item["id"], 42);
+    assert_eq!(item["category_ids"][0], 3);
+    assert_eq!(item["tags"][0], "tag");
+
+    let shown = CliCommand::new(&["--json", "post", "show", "42", "--full"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(shown.status, Some(0), "stderr={}", shown.stderr);
+    assert_eq!(item["category_ids"], shown.stdout_json()["category_ids"]);
+    assert_eq!(item["tags"], shown.stdout_json()["tags"]);
+
+    let mixed = CliCommand::new(&["--json", "post", "list", "someone", "--with-taxonomies"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(mixed.status, Some(2), "stderr={}", mixed.stderr);
+    assert!(
+        mixed.stderr.contains("--with-taxonomies"),
+        "stderr={}",
+        mixed.stderr
+    );
+
     server.shutdown().await;
 }
 

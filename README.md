@@ -64,6 +64,7 @@ cnblogs post delete 123 --dry-run                 # no --yes required
 cnblogs post delete 123 --yes
 
 cnblogs post list --include-drafts --page-size 20
+cnblogs post list --with-taxonomies --page-size 100   # id + category_ids + tags
 cnblogs post list --search rust --category-id 3
 cnblogs post list your-blog                       # another user's public posts
 cnblogs post show 123 --full                      # raw Markdown + metadata + description

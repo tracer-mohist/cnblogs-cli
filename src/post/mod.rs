@@ -150,10 +150,13 @@ fn write_post_success(ctx: &mut Context, id: u64, published: bool) -> Result<()>
 }
 
 async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
-    let write_filters = arg.include_drafts || arg.category_id.is_some() || arg.search.is_some();
+    let write_filters = arg.include_drafts
+        || arg.category_id.is_some()
+        || arg.search.is_some()
+        || arg.with_taxonomies;
     if write_filters && arg.name.is_some() {
         return Err(Error::Usage(
-            "post list <blog> is a public OpenAPI list and cannot be combined with --include-drafts, --category-id, or --search".into(),
+            "post list <blog> is a public OpenAPI list and cannot be combined with --include-drafts, --category-id, --search, or --with-taxonomies".into(),
         ));
     }
     if write_filters || arg.name.is_none() {
@@ -191,7 +194,10 @@ async fn handle_write_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
         .query(&query)
         .text()
         .await?;
-    let page = parse_write_post_page(&text, arg.page_index, arg.page_size)?;
+    let mut page = parse_write_post_page(&text, arg.page_index, arg.page_size)?;
+    if arg.with_taxonomies {
+        enrich_write_list_taxonomies(ctx, &mut page).await?;
+    }
     if ctx.json {
         return ctx.terminal.write_json(&page);
     }
@@ -201,6 +207,44 @@ async fn handle_write_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
     }
     for item in page.items {
         ctx.terminal.writeln(item.into_format())?;
+    }
+    Ok(())
+}
+
+/// Fill `category_ids` / `tags` on each list item. Prefer values already on the
+/// list payload; otherwise load them via the same write fetch + parse path as
+/// `post show --full` (`show_post_full_text` / `parse_post_full`).
+async fn enrich_write_list_taxonomies(ctx: &Context, page: &mut WritePostPage) -> Result<()> {
+    for item in &mut page.items {
+        if item.category_ids.is_some() && item.tags.is_some() {
+            continue;
+        }
+        let text = match api::show_post_full_text(&ctx.client, item.id).await {
+            Ok(text) => text,
+            Err(err) => {
+                return Err(finalize_ambiguous_show_err(
+                    &ctx.client,
+                    item.id,
+                    err,
+                    ConfirmVia::OpenApi,
+                )
+                .await);
+            }
+        };
+        let post = match parse_post_full(&text, item.id) {
+            Ok(post) => post,
+            Err(err) => {
+                return Err(finalize_ambiguous_show_err(
+                    &ctx.client,
+                    item.id,
+                    err,
+                    ConfirmVia::OpenApi,
+                )
+                .await);
+            }
+        };
+        item.category_ids = Some(post.category_ids);
+        item.tags = Some(post.tags);
     }
     Ok(())
 }
@@ -588,6 +632,14 @@ fn parse_write_summary(value: &Value) -> Option<WritePostSummary> {
             .get("dateUpdated")
             .and_then(Value::as_str)
             .map(str::to_owned),
+        // Write list payloads usually omit these; keep them when present so
+        // `--with-taxonomies` can skip the per-id GET.
+        category_ids: obj
+            .contains_key("categoryIds")
+            .then(|| json_i64_array(obj.get("categoryIds"))),
+        tags: obj
+            .contains_key("tags")
+            .then(|| json_string_array(obj.get("tags"))),
     })
 }
 
@@ -736,5 +788,36 @@ mod tests {
             status: Some(502),
         }));
         assert!(!is_ambiguous_show_err(&Error::NotFound("x".into())));
+    }
+
+    #[test]
+    fn write_list_summary_omits_taxonomies_when_absent() {
+        let body = wraparound_body(10, 1, 1);
+        let page = parse_write_post_page(&body, 1, 10).unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert!(page.items[0].category_ids.is_none());
+        assert!(page.items[0].tags.is_none());
+        let v = serde_json::to_value(&page.items[0]).unwrap();
+        assert!(v.get("category_ids").is_none());
+        assert!(v.get("tags").is_none());
+    }
+
+    #[test]
+    fn write_list_summary_keeps_taxonomies_when_present() {
+        let body = r#"{"pageIndex":1,"pageSize":10,"postsCount":1,"postList":[{"id":19903293,"title":"Agent context","url":"https://example.test/p/19903293","isDraft":false,"isPublished":true,"isMarkdown":true,"accessPermission":0,"viewCount":1,"categoryIds":[2503257],"tags":["LLM"]}]}"#;
+        let page = parse_write_post_page(body, 1, 10).unwrap();
+        assert_eq!(
+            page.items[0].category_ids.as_deref(),
+            Some(&[2_503_257][..])
+        );
+        assert_eq!(page.items[0].tags.as_deref(), Some(&["LLM".to_owned()][..]));
+    }
+
+    #[test]
+    fn parse_post_full_taxonomies_match_issue_sample() {
+        let text = r##"{"blogPost":{"id":19903293,"title":"Agent context","url":"https://example.test/p/19903293","postBody":"# Body","categoryIds":[2503257],"tags":["LLM"],"isMarkdown":true,"isDraft":false,"accessPermission":0},"myConfig":null}"##;
+        let post = parse_post_full(text, 19_903_293).unwrap();
+        assert_eq!(post.category_ids, vec![2_503_257]);
+        assert_eq!(post.tags, vec!["LLM"]);
     }
 }
