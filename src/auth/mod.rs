@@ -5,33 +5,80 @@ pub(crate) mod api;
 pub(crate) mod command;
 pub(crate) mod model;
 
+use std::io::{IsTerminal, Read};
+
 use owo_colors::OwoColorize;
 use serde::Serialize;
+use serde_json::json;
 
 use crate::shared::config::{
-    Cache, ENV_BLOG_APP, ENV_OPENAPI_TOKEN, TokenSource, require_openapi_token,
+    Cache, ENV_BLOG_APP, ENV_OPENAPI_TOKEN, TokenSource, env_openapi_token, require_openapi_token,
     resolve_openapi_token,
 };
 use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::http::ApiClient;
 use crate::shared::json_out::Page;
+use crate::shared::write_guard::emit_dry_run;
 
 use self::command::{FollowArg, UserAction, UserCommand};
 use self::model::UserInfo;
+
+/// Credential-file target shown in login/logout `--dry-run` reports.
+const CREDENTIAL_TARGET: &str = "~/.cnblogs/token";
 
 pub(crate) async fn endpoint(cmd: UserCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
         UserAction::Follower(arg) => handle_followers(ctx, arg).await,
         UserAction::Following(arg) => handle_following(ctx, arg).await,
-        UserAction::Login { token } => handle_login(token, ctx).await,
-        UserAction::Logout => handle_logout(ctx),
+        UserAction::Login { dry_run } => handle_login(ctx, dry_run).await,
+        UserAction::Logout { dry_run } => handle_logout(ctx, dry_run),
         UserAction::Status => handle_status(ctx).await,
-        UserAction::Token => handle_print_token(ctx),
+        UserAction::Token { reveal } => handle_print_token(ctx, reveal),
     }
 }
 
-async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
+/// Resolve a login secret without placing it on argv: env first, else stdin.
+fn resolve_login_token() -> Result<String> {
+    if let Some(token) = env_openapi_token() {
+        return Ok(token);
+    }
+
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Err(Error::Usage(format!(
+            "provide an OpenAPI token via {ENV_OPENAPI_TOKEN} or pipe it on stdin (do not pass the secret on argv)"
+        )));
+    }
+
+    let mut buf = String::new();
+    stdin
+        .lock()
+        .read_to_string(&mut buf)
+        .map_err(|err| Error::Io(format!("failed to read token from stdin: {err}")))?;
+    let token = buf.trim();
+    if token.is_empty() {
+        return Err(Error::Usage(format!(
+            "stdin token is empty; set {ENV_OPENAPI_TOKEN} or pipe a non-empty token (do not pass the secret on argv)"
+        )));
+    }
+    Ok(token.to_owned())
+}
+
+async fn handle_login(ctx: &mut Context, dry_run: bool) -> Result<()> {
+    let token = resolve_login_token()?;
+
+    if dry_run {
+        return emit_dry_run(
+            &mut ctx.terminal,
+            ctx.json,
+            "PUT",
+            CREDENTIAL_TARGET,
+            json!({ "token": token }),
+            &[&token],
+        );
+    }
+
     let client = ApiClient::builder()
         .token(Some(token.as_str()))
         .https_only(crate::shared::urls::https_only())
@@ -40,7 +87,7 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
         Ok(user) => user,
         Err(Error::Auth(_)) => {
             return Err(Error::Auth(
-                "OpenAPI token was rejected. Check CNBLOGS_TOKEN or run `cnblogs user login <token>`."
+                "OpenAPI token was rejected. Check CNBLOGS_TOKEN or run `cnblogs user login`."
                     .into(),
             ));
         }
@@ -63,7 +110,13 @@ async fn handle_login(token: String, ctx: &mut Context) -> Result<()> {
     }
 }
 
-fn handle_print_token(ctx: &mut Context) -> Result<()> {
+fn handle_print_token(ctx: &mut Context, reveal: bool) -> Result<()> {
+    if !reveal {
+        return Err(Error::Usage(
+            "refusing to print the secret without --reveal (prefer `user status`)".into(),
+        ));
+    }
+
     let (token, source) = require_openapi_token(&ctx.cache)?;
     if ctx.json {
         #[derive(Serialize)]
@@ -116,7 +169,7 @@ fn write_status_unauthenticated(ctx: &mut Context, source: TokenSource) -> Resul
         })
     } else {
         ctx.terminal.writeln(format!(
-            "Not logged in. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login <token>`."
+            "Not logged in. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login`."
         ))
     }
 }
@@ -148,7 +201,18 @@ fn write_status_authenticated(
     }
 }
 
-fn handle_logout(ctx: &mut Context) -> Result<()> {
+fn handle_logout(ctx: &mut Context, dry_run: bool) -> Result<()> {
+    if dry_run {
+        return emit_dry_run(
+            &mut ctx.terminal,
+            ctx.json,
+            "DELETE",
+            CREDENTIAL_TARGET,
+            json!({}),
+            &[],
+        );
+    }
+
     ctx.clean()?;
     ctx.cache = Cache::default();
     ctx.refresh_openapi_client()?;
@@ -222,6 +286,7 @@ async fn handle_following(ctx: &mut Context, arg: FollowArg) -> Result<()> {
 mod tests {
     use super::*;
     use crate::shared::config::Cache;
+    use crate::shared::write_guard::DryRunReport;
 
     #[test]
     fn status_refresh_preserves_openapi_token() {
@@ -275,5 +340,31 @@ mod tests {
         };
         let cache = Cache::from(user);
         assert_eq!(cache.token, "");
+    }
+
+    #[test]
+    fn login_dry_run_report_redacts_token() {
+        let secret = "login-secret-pat";
+        let report = DryRunReport::new(
+            "PUT",
+            CREDENTIAL_TARGET,
+            json!({ "token": secret }),
+            &[secret],
+        );
+        assert!(report.dry_run);
+        assert_eq!(report.method, "PUT");
+        assert_eq!(report.target, CREDENTIAL_TARGET);
+        assert_eq!(report.body["token"], "***");
+        let encoded = serde_json::to_string(&report).unwrap();
+        assert!(!encoded.contains(secret));
+    }
+
+    #[test]
+    fn logout_dry_run_report_has_no_secret_fields() {
+        let report = DryRunReport::new("DELETE", CREDENTIAL_TARGET, json!({}), &[]);
+        assert!(report.dry_run);
+        assert_eq!(report.method, "DELETE");
+        assert_eq!(report.target, CREDENTIAL_TARGET);
+        assert_eq!(report.body, json!({}));
     }
 }

@@ -105,11 +105,16 @@ pub(crate) fn resolve_blog_app_parts(cache: &Cache, env_blog_app: Option<&str>) 
     non_empty(env_blog_app).map(str::to_owned)
 }
 
+/// Non-empty `CNBLOGS_TOKEN` from the process environment, if set.
+pub(crate) fn env_openapi_token() -> Option<String> {
+    non_empty_env(ENV_OPENAPI_TOKEN)
+}
+
 pub(crate) fn require_openapi_token(cache: &Cache) -> Result<(String, TokenSource)> {
     match resolve_openapi_token(cache) {
         (Some(token), source) => Ok((token, source)),
         (None, _) => Err(Error::Auth(format!(
-            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login <token>`."
+            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login`."
         ))),
     }
 }
@@ -356,7 +361,7 @@ mod tests {
         // yields Auth when env is also empty. Call the parts helper for source,
         // and assert the public require_* message shape via formatting.
         let err = Error::Auth(format!(
-            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login <token>`."
+            "Missing OpenAPI credentials. Set {ENV_OPENAPI_TOKEN}, or run `cnblogs user login`."
         ));
         match &err {
             Error::Auth(msg) => {

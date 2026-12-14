@@ -1,6 +1,6 @@
 //! Auth / user subcommands.
 
-use clap::{Args, Subcommand, builder::NonEmptyStringValueParser};
+use clap::{Args, Subcommand};
 
 #[derive(Debug, Args)]
 pub(crate) struct UserCommand {
@@ -16,17 +16,27 @@ pub(crate) enum UserAction {
     /// List following
     Following(FollowArg),
     /// Login: write an `OpenAPI` personal access token (`CNBLOGS_TOKEN`).
+    ///
+    /// Provide the secret via `CNBLOGS_TOKEN` or stdin — never on argv.
     Login {
-        /// `OpenAPI` personal access token (`CNBLOGS_TOKEN` / Bearer PAT)
-        #[clap(value_parser = NonEmptyStringValueParser::new())]
-        token: String,
+        /// Print the credential write without calling the network or writing the file
+        #[arg(long = "dry-run")]
+        dry_run: bool,
     },
     /// Logout (clears `~/.cnblogs/token` only; environment variables are untouched)
-    Logout,
+    Logout {
+        /// Print the credential clear without writing the file
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+    },
     /// Show login status; when authenticated, refresh and show the profile
     Status,
-    /// Print the effective `OpenAPI` token (environment overrides file)
-    Token,
+    /// Print the effective `OpenAPI` token (requires `--reveal`; prefer `user status`)
+    Token {
+        /// Explicitly print the secret to stdout (dangerous in shared shells/logs)
+        #[arg(long = "reveal")]
+        reveal: bool,
+    },
 }
 
 #[derive(serde::Serialize, Debug, Args)]
