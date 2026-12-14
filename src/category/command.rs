@@ -17,7 +17,7 @@ pub(crate) enum CategoryAction {
     Create(CreateArgs),
     /// Update a category (`PUT /category/blog/{id}`).
     Update(UpdateArgs),
-    /// Delete a category (`DELETE /category/blog/{id}`; `--yes`, and `--force` when non-empty).
+    /// Delete a category (`DELETE /category/blog/1/{id}`; `--yes`, and `--force` when non-empty).
     Delete(DeleteArgs),
 }
 

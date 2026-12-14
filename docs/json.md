@@ -323,11 +323,13 @@ with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`, and
 self-parent, and descendant parents are usage errors (exit 2). Update dry-run
 prints supplied fields only and lists the rest in `unchanged_fields` (no
 `"unchanged"` placeholders); with `--parent-id` > 0 it issues a read-only list
-GET to validate. Delete is `DELETE /category/blog/{id}`. Delete dry-run (and
-the real delete guard) fetches the category plus `GET /posts/list?cid=` so
-`body` reports `item_count` and `post_ids`; it never sends `DELETE`. Non-empty
-categories require `--force` with `--yes`. Server-side fate of member posts on
-a non-empty delete is **UNVERIFIED** offline. `--dry-run` is checked before
+GET to validate. Delete is `DELETE /category/blog/1/{id}` (type `1` for blog
+categories, matching create). The older `DELETE /category/blog/{id}` path
+returns HTTP 405 on the live write API. Delete dry-run (and the real delete
+guard) fetches the category plus `GET /posts/list?cid=` so `body` reports
+`item_count` and `post_ids`; it never sends `DELETE`. Non-empty categories
+require `--force` with `--yes`. Server-side fate of member posts on a
+non-empty delete is **UNVERIFIED** offline. `--dry-run` is checked before
 `--yes`.
 
 Whether the live write API accepts `parentId` on create/update is

@@ -183,7 +183,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   `parentId` (`0` clears to top-level). Parent choices are validated against
   the blog list before write (unknown / self / descendant → usage). Live
   server acceptance of `parentId` remains **UNVERIFIED** offline. `category
-  delete` is `DELETE /category/blog/{id}`.
+  delete` is `DELETE /category/blog/1/{id}` (blog category type `1`, same as
+  create; not `DELETE /category/blog/{id}`, which the live write API rejects
+  with HTTP 405).
   Before delete (including `--dry-run`), the CLI loads the category and
   `GET /posts/list?cid=` for `item_count` / `post_ids`. A non-empty category
   (`item_count` > 0) is refused unless `--force` is passed with `--yes`.

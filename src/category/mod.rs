@@ -20,6 +20,9 @@ use self::model::{
 };
 
 const BLOG_CATEGORIES_PATH: &str = "v2/blog-category-types/1/categories";
+/// Blog-post category type id used by create (`POST …/blog/1`) and delete
+/// (`DELETE …/blog/1/{id}`); matches write.cnblogs.com SPA `BlogCategoryType`.
+const BLOG_CATEGORY_TYPE: i64 = 1;
 const POST_LIST_PAGE_SIZE: u64 = 100;
 
 pub(crate) async fn endpoint(cmd: CategoryCommand, ctx: &mut Context) -> Result<()> {
@@ -65,7 +68,7 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
         description: arg.description.clone().unwrap_or_default(),
         parent_id,
     };
-    let target = urls::write_url("category/blog/1");
+    let target = urls::write_url(&format!("category/blog/{BLOG_CATEGORY_TYPE}"));
     if arg.dry_run {
         return emit_dry_run(
             &mut ctx.terminal,
@@ -182,7 +185,8 @@ async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
             arg.id
         ))
     })?;
-    let target = urls::write_url(&format!("category/blog/{category_id}"));
+    // Official write SPA: DELETE /api/category/blog/{type}/{id} (type 1 = blog).
+    let target = urls::write_url(&format!("category/blog/{BLOG_CATEGORY_TYPE}/{category_id}"));
 
     // Dry-run: read-only preview (GETs only). Never sends DELETE.
     if arg.dry_run {
