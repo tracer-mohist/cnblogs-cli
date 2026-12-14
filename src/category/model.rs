@@ -6,6 +6,9 @@ use serde_json::{Map, Value};
 use crate::shared::error::{Error, Result};
 
 /// One blog category from `GET /v2/blog-category-types/1/categories`.
+///
+/// `parent_id` is always present in `--json` output: a parent category id, or
+/// `null` for a top-level category (including API `parentId` of `0` or null).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Category {
     pub(crate) category_id: i64,
@@ -14,7 +17,6 @@ pub(crate) struct Category {
     pub(crate) item_count: i64,
     pub(crate) visible: bool,
     pub(crate) order: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) parent_id: Option<i64>,
 }
 
@@ -75,7 +77,42 @@ pub(crate) struct SiteCategory {
 pub(crate) fn parse_category_list(text: &str) -> Result<Vec<Category>> {
     let value: Value = serde_json::from_str(text.trim())?;
     let items = category_array(&value)?;
-    items.iter().map(parse_category).collect()
+    let mut out = Vec::new();
+    for item in items {
+        append_category_tree(item, None, &mut out)?;
+    }
+    Ok(out)
+}
+
+/// Flatten a category node and its nested `children` into a list with
+/// `parent_id` set from the wire field or from nesting under a parent.
+fn append_category_tree(
+    value: &Value,
+    inherited_parent: Option<i64>,
+    out: &mut Vec<Category>,
+) -> Result<()> {
+    let mut cat = parse_category(value)?;
+    cat.parent_id = normalize_parent_id(cat.parent_id.or(inherited_parent));
+    let category_id = cat.category_id;
+    out.push(cat);
+    let children = value
+        .as_object()
+        .and_then(|obj| obj.get("children"))
+        .and_then(Value::as_array);
+    if let Some(items) = children {
+        for child in items {
+            append_category_tree(child, Some(category_id), out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Top-level parents are JSON `null` (API may send `null` or `0`).
+pub(crate) fn normalize_parent_id(raw: Option<i64>) -> Option<i64> {
+    match raw {
+        Some(0) | None => None,
+        Some(id) => Some(id),
+    }
 }
 
 pub(crate) fn parse_site_categories(text: &str) -> Result<Vec<SiteCategory>> {
@@ -126,7 +163,9 @@ fn parse_category(value: &Value) -> Result<Category> {
         .unwrap_or(0);
     let visible = obj.get("visible").and_then(Value::as_bool).unwrap_or(true);
     let order = json_i64(obj.get("order")).unwrap_or(0);
-    let parent_id = json_i64(obj.get("parentId")).or_else(|| json_i64(obj.get("parent_id")));
+    let parent_id = normalize_parent_id(
+        json_i64(obj.get("parentId")).or_else(|| json_i64(obj.get("parent_id"))),
+    );
     Ok(Category {
         category_id,
         title,
@@ -264,6 +303,42 @@ mod tests {
         assert_eq!(list[0].item_count, 4);
         assert_eq!(list[0].title, "Rust");
         assert!(list[0].parent_id.is_none());
+        let json = serde_json::to_value(&list[0]).unwrap();
+        assert!(json.get("parent_id").is_some());
+        assert!(json["parent_id"].is_null());
+    }
+
+    #[test]
+    fn flattens_nested_children_and_keeps_parent_ids() {
+        let raw = r#"{
+            "categories":[
+                {
+                    "categoryId":1,"title":"Dev","description":"","count":0,"visible":true,"order":1,"parentId":0,
+                    "children":[
+                        {"categoryId":2,"title":"Rust","description":"rs","count":1,"visible":true,"order":1,"parentId":1}
+                    ]
+                },
+                {"categoryId":3,"title":"Ops","description":"","count":0,"visible":true,"order":2,"parentId":null}
+            ]
+        }"#;
+        let list = parse_category_list(raw).unwrap();
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].category_id, 1);
+        assert_eq!(list[0].parent_id, None);
+        assert_eq!(list[1].category_id, 2);
+        assert_eq!(list[1].parent_id, Some(1));
+        assert_eq!(list[2].category_id, 3);
+        assert_eq!(list[2].parent_id, None);
+        let child_json = serde_json::to_value(&list[1]).unwrap();
+        assert_eq!(child_json["parent_id"], 1);
+    }
+
+    #[test]
+    fn infers_parent_from_nesting_when_child_omits_parent_id() {
+        let raw = r#"{"categories":[{"categoryId":10,"title":"Root","description":"","visible":true,"order":0,"children":[{"categoryId":11,"title":"Child","description":"","visible":true,"order":0}]}]}"#;
+        let list = parse_category_list(raw).unwrap();
+        assert_eq!(list[1].category_id, 11);
+        assert_eq!(list[1].parent_id, Some(10));
     }
 
     #[test]

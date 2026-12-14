@@ -324,6 +324,8 @@ async fn category_crud_tag_list_and_site_send_pat() {
     assert_eq!(listed.stdout_json()[0]["category_id"], 3);
     assert_eq!(listed.stdout_json()[0]["title"], "Rust");
     assert_eq!(listed.stdout_json()[0]["item_count"], 4);
+    assert!(listed.stdout_json()[0].get("parent_id").is_some());
+    assert!(listed.stdout_json()[0]["parent_id"].is_null());
 
     let site = CliCommand::new(&["--json", "category", "list", "--site"])
         .write_api_base(&base)
@@ -375,6 +377,53 @@ async fn category_crud_tag_list_and_site_send_pat() {
     assert_eq!(tags.stdout_json()[0]["name"], "cli");
     assert_eq!(tags.stdout_json()[0]["use_count"], 5);
     assert_eq!(tags.stdout_json()[0]["private_use_count"], 1);
+
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn category_list_json_flattens_nested_parents() {
+    let nested = r#"{
+        "categories":[
+            {
+                "categoryId":1,"title":"Dev","description":"root","itemCount":0,"visible":true,"order":1,"parentId":null,
+                "children":[
+                    {"categoryId":2,"title":"Rust","description":"child","itemCount":1,"visible":true,"order":1,"parentId":1}
+                ]
+            }
+        ]
+    }"#;
+    let server = LoopbackServer::start(router(move |req| {
+        assert_pat(req);
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, "/write/v2/blog-category-types/1/categories");
+        MockResponse::json(200, nested)
+    }))
+    .await;
+
+    let listed = CliCommand::new(&["--json", "category", "list"])
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_eq!(listed.status, Some(0), "stderr={}", listed.stderr);
+    let rows = listed.stdout_json();
+    assert_eq!(rows.as_array().map(Vec::len), Some(2));
+    assert_eq!(rows[0]["category_id"], 1);
+    assert!(rows[0]["parent_id"].is_null());
+    assert_eq!(rows[1]["category_id"], 2);
+    assert_eq!(rows[1]["parent_id"], 1);
+
+    let human = CliCommand::new(&["category", "list"])
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_eq!(human.status, Some(0), "stderr={}", human.stderr);
+    assert!(human.stdout.contains("Dev (1)"), "stdout={}", human.stdout);
+    assert!(
+        human.stdout.contains("  Rust (2)"),
+        "stdout={}",
+        human.stdout
+    );
 
     server.shutdown().await;
 }

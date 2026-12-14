@@ -303,10 +303,10 @@ an empty body; then success is `{"created":true}`.
 
 | Command | Success shape |
 |---------|----------------|
-| `category list` | Array of `{category_id,title,description,item_count,visible,order,parent_id?}` |
+| `category list` | Array of `{category_id,title,description,item_count,visible,order,parent_id}` (`parent_id` is always present: parent id or `null` for top-level; nested API `children` are flattened into this list) |
 | `category list --site` | Array of `{id,title,parent_id?,children?}` |
 | `category create <title> …` | `{category_id?,title,visible,description}` |
-| `category update <id> …` | Updated category object (same `category_id`) |
+| `category update <id> …` | Updated category object (same `category_id`, always includes `parent_id`) |
 | `category delete <id> --yes` | `{"id":…,"deleted":true}` |
 | create/update/delete `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 | `category update … --dry-run` | Same dry-run object; `body` has `categoryId` plus only supplied fields (correct JSON types); omitted fields and `itemCount` are listed in `unchanged_fields` (kept from the current category). No network. |
@@ -319,6 +319,12 @@ Dry-run does not fetch; it prints supplied fields only and lists the rest in
 `unchanged_fields` (no `"unchanged"` placeholders in typed slots).
 Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
 
+Create and update do **not** send or accept a parent. Official
+`cnblogs/vscode-cnb` create/update DTOs (`PostCatAddDto`, `PostCatUpdateDto`)
+omit `parentId`; whether the write API accepts a parent on create/update is
+**UNVERIFIED** offline (no live write probe). Human `category list` indents
+children under their parent.
+
 ```json
 [
   {
@@ -327,7 +333,17 @@ Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
     "description": "Rust notes",
     "item_count": 3,
     "visible": true,
-    "order": 1
+    "order": 1,
+    "parent_id": null
+  },
+  {
+    "category_id": 43,
+    "title": "CLI",
+    "description": "",
+    "item_count": 0,
+    "visible": true,
+    "order": 1,
+    "parent_id": 42
   }
 ]
 ```
