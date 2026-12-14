@@ -9,7 +9,7 @@ use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::json_out::DeletedBody;
 use crate::shared::urls;
-use crate::shared::write_guard::{emit_dry_run, require_yes};
+use crate::shared::write_guard::{emit_dry_run, emit_dry_run_with_unchanged, require_yes};
 
 use self::command::{
     CategoryAction, CategoryCommand, CreateArgs, DeleteArgs, ListArgs, UpdateArgs,
@@ -99,14 +99,22 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
     })?;
     let target = urls::write_url(&format!("category/blog/{category_id}"));
     if arg.dry_run {
-        let body = dry_run_update_body(
+        let preview = dry_run_update_body(
             category_id,
             arg.title.as_deref(),
             arg.description.as_deref(),
             arg.visible,
             arg.order,
         );
-        return emit_dry_run(&mut ctx.terminal, ctx.json, "PUT", &target, body, &[]);
+        return emit_dry_run_with_unchanged(
+            &mut ctx.terminal,
+            ctx.json,
+            "PUT",
+            &target,
+            preview.body,
+            preview.unchanged_fields.as_slice(),
+            &[],
+        );
     }
 
     require_openapi_token(&ctx.cache)?;

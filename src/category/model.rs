@@ -179,6 +179,15 @@ pub(crate) fn json_i64(node: Option<&Value>) -> Option<i64> {
     value.as_str().and_then(|text| text.parse().ok())
 }
 
+/// Dry-run update view without fetching the current category.
+///
+/// `body` holds only fields supplied on the CLI (plus `categoryId`). Names in
+/// `unchanged_fields` keep their current server values on a real write.
+pub(crate) struct DryRunUpdateBody {
+    pub(crate) body: Value,
+    pub(crate) unchanged_fields: Vec<&'static str>,
+}
+
 /// Fields a dry-run update can show without fetching the current category.
 pub(crate) fn dry_run_update_body(
     id: i64,
@@ -186,31 +195,65 @@ pub(crate) fn dry_run_update_body(
     description: Option<&str>,
     visible: Option<bool>,
     order: Option<i64>,
-) -> Value {
+) -> DryRunUpdateBody {
     let mut map = Map::new();
+    let mut unchanged_fields = Vec::new();
     map.insert("categoryId".into(), Value::from(id));
-    map.insert("title".into(), unchanged_or_string(title));
-    map.insert("description".into(), unchanged_or_string(description));
-    map.insert(
-        "visible".into(),
-        visible.map_or_else(unchanged, Value::from),
-    );
-    map.insert("order".into(), order.map_or_else(unchanged, Value::from));
-    map.insert("itemCount".into(), unchanged());
-    Value::Object(map)
-}
-
-fn unchanged() -> Value {
-    Value::String("unchanged".into())
-}
-
-fn unchanged_or_string(value: Option<&str>) -> Value {
-    value.map_or_else(unchanged, |text| Value::String(text.to_owned()))
+    match title {
+        Some(text) => {
+            map.insert("title".into(), Value::String(text.to_owned()));
+        }
+        None => unchanged_fields.push("title"),
+    }
+    match description {
+        Some(text) => {
+            map.insert("description".into(), Value::String(text.to_owned()));
+        }
+        None => unchanged_fields.push("description"),
+    }
+    match visible {
+        Some(flag) => {
+            map.insert("visible".into(), Value::Bool(flag));
+        }
+        None => unchanged_fields.push("visible"),
+    }
+    match order {
+        Some(value) => {
+            map.insert("order".into(), Value::from(value));
+        }
+        None => unchanged_fields.push("order"),
+    }
+    // Real writes send the current itemCount; dry-run never fetches it.
+    unchanged_fields.push("itemCount");
+    DryRunUpdateBody {
+        body: Value::Object(map),
+        unchanged_fields,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dry_run_update_lists_omitted_fields_without_placeholders() {
+        let preview = dry_run_update_body(9, Some(".NET Core"), None, None, None);
+        assert_eq!(preview.body["categoryId"], 9);
+        assert_eq!(preview.body["title"], ".NET Core");
+        assert!(preview.body.get("description").is_none());
+        assert!(preview.body.get("visible").is_none());
+        assert!(preview.body.get("order").is_none());
+        assert!(preview.body.get("itemCount").is_none());
+        assert_eq!(
+            preview.unchanged_fields,
+            vec!["description", "visible", "order", "itemCount"]
+        );
+        assert!(
+            !serde_json::to_string(&preview.body)
+                .unwrap()
+                .contains(":\"unchanged\"")
+        );
+    }
 
     #[test]
     fn parses_wrapped_categories_with_count_alias() {

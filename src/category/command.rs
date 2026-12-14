@@ -69,7 +69,7 @@ pub(crate) struct UpdateArgs {
     #[arg(long = "order", value_parser = parse_i64_arg)]
     pub(crate) order: Option<i64>,
 
-    /// Print the resolved payload without sending it
+    /// Print supplied fields without sending; omitted fields keep current values (no network)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }

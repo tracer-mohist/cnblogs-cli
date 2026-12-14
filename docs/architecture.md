@@ -123,9 +123,11 @@ lives in `auth/`, users still run `cnblogs user …`.
   failures → `Error::Decode` (exit 7).
 - **No automatic retries** (CLI is single-shot; writes are not idempotent).
 - Write helpers (`shared/write_guard.rs`): `--dry-run` emits
-  `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
-  ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.
-  Deletes check `--dry-run` before `--yes`.
+  `{"dry_run":true,"method","target","body"}` (secrets → `***`); update
+  dry-runs that skip a fetch may also include `unchanged_fields` (string
+  names kept from the current resource) instead of placeholder values in
+  typed `body` slots. Destructive ops require `--yes` or `Error::Usage`
+  (exit 2). No network on dry-run. Deletes check `--dry-run` before `--yes`.
 - `post create` / `update` / `delete` use `POST /posts` and `DELETE /posts/{id}`
   on the write API. Create sends `id: -1`, `isMarkdown: true`, `postType: 1`,
   `isDraft: !publish`. Markdown files may start with a **YAML subset** front

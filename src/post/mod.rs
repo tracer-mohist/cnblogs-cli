@@ -12,7 +12,7 @@ use crate::shared::context::Context;
 use crate::shared::error::{Error, Result};
 use crate::shared::json_out::DeletedBody;
 use crate::shared::urls;
-use crate::shared::write_guard::{emit_dry_run, require_yes};
+use crate::shared::write_guard::{emit_dry_run, emit_dry_run_with_unchanged, require_yes};
 
 use self::command::{
     CommentAction, CommentCommand, CommentCreateArgs, CommentListArgs, CreateArgs, DeleteArgs,
@@ -45,8 +45,16 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let patch = prepare_post_for_create(&source, &arg.flags)?;
     let target = urls::write_url("posts");
     if arg.flags.dry_run {
-        let body = dry_run_write_body(-1, &patch)?;
-        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body, &[]);
+        let preview = dry_run_write_body(-1, &patch)?;
+        return emit_dry_run_with_unchanged(
+            &mut ctx.terminal,
+            ctx.json,
+            "POST",
+            &target,
+            preview.body,
+            preview.unchanged_fields.as_slice(),
+            &[],
+        );
     }
     require_openapi_token(&ctx.cache)?;
     let category_ids = resolve_category_ids(ctx, &patch).await?;
@@ -73,8 +81,16 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
         let id = i64::try_from(arg.id).map_err(|_err| {
             Error::Usage(format!("post id {} does not fit in a JSON number", arg.id))
         })?;
-        let body = dry_run_write_body(id, &patch)?;
-        return emit_dry_run(&mut ctx.terminal, ctx.json, "POST", &target, body, &[]);
+        let preview = dry_run_write_body(id, &patch)?;
+        return emit_dry_run_with_unchanged(
+            &mut ctx.terminal,
+            ctx.json,
+            "POST",
+            &target,
+            preview.body,
+            preview.unchanged_fields.as_slice(),
+            &[],
+        );
     }
     require_openapi_token(&ctx.cache)?;
     let current_text = api::write_get_text(&ctx.client, &format!("posts/{}", arg.id)).await?;
