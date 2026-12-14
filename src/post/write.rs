@@ -233,15 +233,27 @@ pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Valu
 }
 
 /// Dry-run create/update view. Category names are shown without a network lookup.
-pub(crate) fn dry_run_write_body(post_id: i64, patch: &PostPatch) -> Result<Value> {
+///
+/// For updates, omitted patch fields are listed in `unchanged_fields` (kept from
+/// the current resource on a real write) instead of placeholder strings in `body`.
+pub(crate) struct DryRunWriteBody {
+    pub(crate) body: Value,
+    pub(crate) unchanged_fields: Vec<&'static str>,
+}
+
+/// Dry-run create/update view. Category names are shown without a network lookup.
+pub(crate) fn dry_run_write_body(post_id: i64, patch: &PostPatch) -> Result<DryRunWriteBody> {
     let ids = explicit_category_ids(&patch.category_ids)?;
-    let mut body = if post_id < 0 {
-        build_create_body(patch, &ids)
+    let mut preview = if post_id < 0 {
+        DryRunWriteBody {
+            body: build_create_body(patch, &ids),
+            unchanged_fields: Vec::new(),
+        }
     } else {
         dry_run_update_skeleton(post_id, patch, &ids)
     };
     if !patch.category_names.is_empty()
-        && let Some(obj) = body.as_object_mut()
+        && let Some(obj) = preview.body.as_object_mut()
     {
         obj.insert(
             "categoryNames".into(),
@@ -255,39 +267,47 @@ pub(crate) fn dry_run_write_body(post_id: i64, patch: &PostPatch) -> Result<Valu
             ),
         );
     }
-    Ok(body)
+    Ok(preview)
 }
 
-fn dry_run_update_skeleton(post_id: i64, patch: &PostPatch, ids: &[i64]) -> Value {
+fn dry_run_update_skeleton(post_id: i64, patch: &PostPatch, ids: &[i64]) -> DryRunWriteBody {
     let mut map = Map::new();
+    let mut unchanged_fields = Vec::new();
     map.insert("id".into(), Value::from(post_id));
-    map.insert("title".into(), opt_or_unchanged(patch.title.as_deref()));
-    map.insert("postBody".into(), opt_or_unchanged(patch.body.as_deref()));
-    map.insert("isMarkdown".into(), Value::Bool(true));
+    match patch.title.as_deref() {
+        Some(text) => {
+            map.insert("title".into(), Value::String(text.to_owned()));
+        }
+        None => unchanged_fields.push("title"),
+    }
+    match patch.body.as_deref() {
+        Some(text) => {
+            map.insert("postBody".into(), Value::String(text.to_owned()));
+            map.insert("isMarkdown".into(), Value::Bool(true));
+        }
+        None => unchanged_fields.push("postBody"),
+    }
     map.insert("postType".into(), json!(1));
     match patch.publish {
         PublishDecision::Set(publish) => {
             map.insert("isDraft".into(), Value::Bool(!publish));
         }
-        PublishDecision::KeepExisting => {
-            map.insert("isDraft".into(), json!("unchanged"));
-        }
+        PublishDecision::KeepExisting => unchanged_fields.push("isDraft"),
     }
     if patch.categories_set {
         map.insert("categoryIds".into(), json!(ids));
     } else {
-        map.insert("categoryIds".into(), json!("unchanged"));
+        unchanged_fields.push("categoryIds");
     }
     if patch.tags_set {
         map.insert("tags".into(), json!(patch.tags));
     } else {
-        map.insert("tags".into(), json!("unchanged"));
+        unchanged_fields.push("tags");
     }
-    Value::Object(map)
-}
-
-fn opt_or_unchanged(value: Option<&str>) -> Value {
-    value.map_or_else(|| json!("unchanged"), |text| Value::String(text.to_owned()))
+    DryRunWriteBody {
+        body: Value::Object(map),
+        unchanged_fields,
+    }
 }
 
 /// Overlay a patch onto a `blogPost` object returned by `GET /posts/{id}`.
@@ -416,10 +436,22 @@ mod tests {
         )
         .unwrap();
         assert_eq!(patch.publish, PublishDecision::KeepExisting);
-        let body = dry_run_write_body(4, &patch).unwrap();
-        assert_eq!(body["isDraft"], "unchanged");
-        assert_eq!(body["postBody"], "body\n");
-        assert_eq!(body["categoryIds"], "unchanged");
+        let preview = dry_run_write_body(4, &patch).unwrap();
+        assert_eq!(preview.body["title"], "T");
+        assert_eq!(preview.body["postBody"], "body\n");
+        assert_eq!(preview.body["isMarkdown"], true);
+        assert!(preview.body.get("isDraft").is_none());
+        assert!(preview.body.get("categoryIds").is_none());
+        assert!(preview.body.get("tags").is_none());
+        assert_eq!(
+            preview.unchanged_fields,
+            vec!["isDraft", "categoryIds", "tags"]
+        );
+        assert!(
+            !serde_json::to_string(&preview.body)
+                .unwrap()
+                .contains(":\"unchanged\"")
+        );
     }
 
     #[test]
@@ -429,9 +461,10 @@ mod tests {
             &flags(None, &[], &[], &[], false, false),
         )
         .unwrap();
-        let body = dry_run_write_body(-1, &patch).unwrap();
-        assert_eq!(body["categoryIds"], json!([]));
-        assert_eq!(body["categoryNames"], json!(["Rust"]));
+        let preview = dry_run_write_body(-1, &patch).unwrap();
+        assert_eq!(preview.unchanged_fields, Vec::<&str>::new());
+        assert_eq!(preview.body["categoryIds"], json!([]));
+        assert_eq!(preview.body["categoryNames"], json!(["Rust"]));
     }
 
     #[test]

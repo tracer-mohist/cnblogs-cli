@@ -806,6 +806,19 @@ fn assert_dry_run_ok(out: &common::CliOutput, method: &str) {
     assert!(!value.to_string().contains(OPENAPI_TOKEN));
 }
 
+fn assert_unchanged_fields(report: &serde_json::Value, expected: &[&str]) {
+    let fields = report["unchanged_fields"]
+        .as_array()
+        .expect("unchanged_fields array");
+    for field in expected {
+        assert!(
+            fields.iter().any(|item| item == field),
+            "missing unchanged field {field}: {fields:?}"
+        );
+    }
+    assert!(!report.to_string().contains(":\"unchanged\""));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     let server = LoopbackServer::start(deny_all()).await;
@@ -866,7 +879,6 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     .run()
     .await;
     assert_dry_run_ok(&post_update, "POST");
-    assert_eq!(post_update.stdout_json()["body"]["postBody"], "unchanged");
     assert_eq!(post_update.stdout_json()["body"]["title"], "Only");
 
     let post_delete = CliCommand::new(&["--json", "post", "delete", "42", "--dry-run"])
@@ -958,6 +970,58 @@ async fn user_login_logout_dry_run_zero_network_and_no_credential_write() {
         "logout --dry-run must not clear the credential file"
     );
     common::remove_home(&logout_home);
+
+    assert_eq!(server.request_count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn update_dry_run_lists_unchanged_fields_without_placeholders() {
+    let server = LoopbackServer::start(deny_all()).await;
+    let write = server.write_api_base.clone();
+
+    let post_update = CliCommand::new(&[
+        "--json",
+        "post",
+        "update",
+        "42",
+        "--title",
+        "Only",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .run()
+    .await;
+    assert_dry_run_ok(&post_update, "POST");
+    let post_json = post_update.stdout_json();
+    assert_eq!(post_json["body"]["title"], "Only");
+    assert_eq!(post_json["body"]["id"], 42);
+    assert!(post_json["body"].get("postBody").is_none());
+    assert!(post_json["body"].get("isDraft").is_none());
+    assert!(post_json["body"].get("categoryIds").is_none());
+    assert!(post_json["body"].get("tags").is_none());
+    assert_unchanged_fields(&post_json, &["postBody", "isDraft", "categoryIds", "tags"]);
+
+    let cat_update = CliCommand::new(&[
+        "--json",
+        "category",
+        "update",
+        "9",
+        "--title",
+        ".NET Core",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .run()
+    .await;
+    assert_dry_run_ok(&cat_update, "PUT");
+    let cat_json = cat_update.stdout_json();
+    assert_eq!(cat_json["body"]["categoryId"], 9);
+    assert_eq!(cat_json["body"]["title"], ".NET Core");
+    assert!(cat_json["body"].get("visible").is_none());
+    assert!(cat_json["body"].get("order").is_none());
+    assert!(cat_json["body"].get("itemCount").is_none());
+    assert_unchanged_fields(&cat_json, &["description", "visible", "order", "itemCount"]);
 
     assert_eq!(server.request_count(), 0);
     server.shutdown().await;

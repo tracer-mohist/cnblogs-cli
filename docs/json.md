@@ -148,14 +148,16 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 | `post comment create --dry-run` | `{"dry_run":true,"method":"POST","target","body"}` |
 | `post replay …` | Deprecated alias of `comment create` (same JSON); removed next minor |
 | write `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+| `post update … --dry-run` | Same dry-run object; `body` has only supplied fields (correct JSON types) plus `id` / `postType` (and `isMarkdown` when body is set); omitted patch fields are listed in `unchanged_fields` (kept from the current post). No network. |
 
 Create/update use `https://write.cnblogs.com/api` `POST /posts`. **Create**
 defaults to draft (`published: false`, `isDraft: true`, `id: -1`) unless
 `--publish` (or front matter `draft: false`). **Update** loads `GET /posts/{id}`
 first. Omitted body and publish status stay as returned. Dry-run does not call
-the network; omitted `postBody` / `isDraft` are `"unchanged"`, and unresolved
-category names appear as `categoryNames`. Delete without `--yes` and without
-`--dry-run` → Usage exit `2`. `--dry-run` is checked first.
+the network; it cannot resolve current values, so omitted fields appear only in
+`unchanged_fields` (never as the string `"unchanged"` inside typed `body`
+slots). Unresolved category names appear as `categoryNames`. Delete without
+`--yes` and without `--dry-run` → Usage exit `2`. `--dry-run` is checked first.
 Front matter is a YAML subset: `title`, `categories`, `tags`,
 `draft` only (see architecture docs). File path `-` reads Markdown from stdin.
 
@@ -253,11 +255,14 @@ an empty body; then success is `{"created":true}`.
 | `category update <id> …` | Updated category object (same `category_id`) |
 | `category delete <id> --yes` | `{"id":…,"deleted":true}` |
 | create/update/delete `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+| `category update … --dry-run` | Same dry-run object; `body` has `categoryId` plus only supplied fields (correct JSON types); omitted fields and `itemCount` are listed in `unchanged_fields` (kept from the current category). No network. |
 
 `category list` is `GET /v2/blog-category-types/1/categories`. Create is
 `POST /category/blog/1` (`title`, `visible`, `description`; `--hidden` sets
 `visible` false). Update fetches the current row and `PUT /category/blog/{id}`
 with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`.
+Dry-run does not fetch; it prints supplied fields only and lists the rest in
+`unchanged_fields` (no `"unchanged"` placeholders in typed slots).
 Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
 
 ```json

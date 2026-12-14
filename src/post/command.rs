@@ -111,7 +111,7 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "publish", conflicts_with = "draft")]
     pub(crate) publish: bool,
 
-    /// Print the write-API request without sending it
+    /// Print the write-API request without sending it (update: omitted fields listed as unchanged; no network)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }
