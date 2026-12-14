@@ -227,6 +227,67 @@ pub(crate) struct DryRunUpdateBody {
     pub(crate) unchanged_fields: Vec<&'static str>,
 }
 
+/// Preview used by `category delete` (dry-run and pre-delete guard).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeletePreview {
+    pub(crate) category: Category,
+    pub(crate) post_ids: Vec<u64>,
+}
+
+impl DeletePreview {
+    pub(crate) fn dry_run_body(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("id".into(), Value::from(self.category.category_id));
+        map.insert("title".into(), Value::from(self.category.title.as_str()));
+        map.insert("item_count".into(), Value::from(self.category.item_count));
+        map.insert(
+            "post_ids".into(),
+            Value::Array(
+                self.post_ids
+                    .iter()
+                    .map(|id| Value::from(*id))
+                    .collect::<Vec<_>>(),
+            ),
+        );
+        map.insert(
+            "non_empty".into(),
+            Value::from(self.category.item_count > 0),
+        );
+        map.insert(
+            "requires_force".into(),
+            Value::from(self.category.item_count > 0),
+        );
+        Value::Object(map)
+    }
+}
+
+/// Extract post ids from a write-API `GET /posts/list` page body.
+pub(crate) fn parse_post_ids_page(text: &str) -> Result<(Vec<u64>, u64)> {
+    let value: Value = serde_json::from_str(text.trim())?;
+    if let Some(list) = value.as_array() {
+        let ids = list.iter().filter_map(json_post_id).collect::<Vec<_>>();
+        let total = u64::try_from(ids.len()).unwrap_or(0);
+        return Ok((ids, total));
+    }
+    let obj = value
+        .as_object()
+        .ok_or_else(|| Error::Decode("post list was not an object".into()))?;
+    let list = obj
+        .get("postList")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::Decode("post list missing postList".into()))?;
+    let ids = list.iter().filter_map(json_post_id).collect::<Vec<_>>();
+    let total = json_i64(obj.get("postsCount"))
+        .and_then(|n| u64::try_from(n).ok())
+        .unwrap_or_else(|| u64::try_from(ids.len()).unwrap_or(0));
+    Ok((ids, total))
+}
+
+fn json_post_id(value: &Value) -> Option<u64> {
+    let id = json_i64(value.get("id"))?;
+    u64::try_from(id).ok()
+}
+
 /// Fields a dry-run update can show without fetching the current category.
 pub(crate) fn dry_run_update_body(
     id: i64,
@@ -347,5 +408,36 @@ mod tests {
         let list = parse_site_categories(raw).unwrap();
         assert_eq!(list[0].id, 1);
         assert_eq!(list[0].children[0].title, "Rust");
+    }
+
+    #[test]
+    fn delete_preview_body_lists_item_count_and_post_ids() {
+        let preview = DeletePreview {
+            category: Category {
+                category_id: 2_275_090,
+                title: ".NET Core".into(),
+                description: String::new(),
+                item_count: 2,
+                visible: true,
+                order: 1,
+                parent_id: None,
+            },
+            post_ids: vec![11, 22],
+        };
+        let body = preview.dry_run_body();
+        assert_eq!(body["id"], 2_275_090);
+        assert_eq!(body["item_count"], 2);
+        assert_eq!(body["post_ids"][0], 11);
+        assert_eq!(body["post_ids"][1], 22);
+        assert_eq!(body["non_empty"], true);
+        assert_eq!(body["requires_force"], true);
+    }
+
+    #[test]
+    fn parses_post_ids_from_wrapped_list() {
+        let raw = r#"{"pageIndex":1,"pageSize":10,"postsCount":2,"postList":[{"id":11,"title":"a"},{"id":22,"title":"b"}]}"#;
+        let (ids, total) = parse_post_ids_page(raw).unwrap();
+        assert_eq!(ids, vec![11, 22]);
+        assert_eq!(total, 2);
     }
 }

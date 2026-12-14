@@ -2,7 +2,6 @@ pub(crate) mod command;
 pub(crate) mod model;
 
 use owo_colors::OwoColorize;
-use serde_json::json;
 
 use crate::shared::config::require_openapi_token;
 use crate::shared::context::Context;
@@ -15,11 +14,13 @@ use self::command::{
     CategoryAction, CategoryCommand, CreateArgs, DeleteArgs, ListArgs, UpdateArgs,
 };
 use self::model::{
-    Category, CategoryCreateBody, CreateCategoryJson, SiteCategory, dry_run_update_body,
-    optional_created_id, parse_category_list, parse_site_categories,
+    Category, CategoryCreateBody, CreateCategoryJson, DeletePreview, SiteCategory,
+    dry_run_update_body, optional_created_id, parse_category_list, parse_post_ids_page,
+    parse_site_categories,
 };
 
 const BLOG_CATEGORIES_PATH: &str = "v2/blog-category-types/1/categories";
+const POST_LIST_PAGE_SIZE: u64 = 100;
 
 pub(crate) async fn endpoint(cmd: CategoryCommand, ctx: &mut Context) -> Result<()> {
     match cmd.commands {
@@ -138,20 +139,32 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
+    let category_id = i64::try_from(arg.id).map_err(|_err| {
+        Error::Usage(format!(
+            "category id {} does not fit in a JSON number",
+            arg.id
+        ))
+    })?;
+    let target = urls::write_url(&format!("category/blog/{category_id}"));
+
+    // Dry-run: read-only preview (GETs only). Never sends DELETE.
     if arg.dry_run {
-        let target = urls::write_url(&format!("category/blog/{}", arg.id));
+        require_openapi_token(&ctx.cache)?;
+        let preview = fetch_delete_preview(ctx, category_id).await?;
         return emit_dry_run(
             &mut ctx.terminal,
             ctx.json,
             "DELETE",
             &target,
-            json!({ "id": arg.id }),
+            preview.dry_run_body(),
             &[],
         );
     }
+
     require_yes(arg.yes)?;
     require_openapi_token(&ctx.cache)?;
-    let target = urls::write_url(&format!("category/blog/{}", arg.id));
+    let preview = fetch_delete_preview(ctx, category_id).await?;
+    refuse_non_empty_without_force(&preview, arg.force)?;
     ctx.client.delete(&target).status().await?;
     if ctx.json {
         ctx.terminal.write_json(&DeletedBody {
@@ -173,6 +186,74 @@ pub(crate) async fn fetch_blog_categories(ctx: &Context) -> Result<Vec<Category>
         .text()
         .await?;
     parse_category_list(&text)
+}
+
+async fn fetch_delete_preview(ctx: &Context, category_id: i64) -> Result<DeletePreview> {
+    let categories = fetch_blog_categories(ctx).await?;
+    let category = categories
+        .into_iter()
+        .find(|cat| cat.category_id == category_id)
+        .ok_or_else(|| Error::NotFound(format!("category {category_id} not found")))?;
+    let post_ids = fetch_category_post_ids(ctx, category_id, category.item_count).await?;
+    Ok(DeletePreview { category, post_ids })
+}
+
+async fn fetch_category_post_ids(
+    ctx: &Context,
+    category_id: i64,
+    item_count: i64,
+) -> Result<Vec<u64>> {
+    let mut ids = Vec::new();
+    let mut page = 1_u64;
+    let expected = u64::try_from(item_count.max(0)).unwrap_or(0);
+    loop {
+        let query = [
+            ("t", "1".to_owned()),
+            ("p", page.to_string()),
+            ("s", POST_LIST_PAGE_SIZE.to_string()),
+            ("cid", category_id.to_string()),
+        ];
+        let text = ctx
+            .client
+            .get(urls::write_url("posts/list"))
+            .query(&query)
+            .text()
+            .await?;
+        let (page_ids, total_count) = parse_post_ids_page(&text)?;
+        if page_ids.is_empty() {
+            break;
+        }
+        let page_len = u64::try_from(page_ids.len()).unwrap_or(u64::MAX);
+        ids.extend(page_ids);
+        let collected = u64::try_from(ids.len()).unwrap_or(u64::MAX);
+        let done_by_total = total_count > 0 && collected >= total_count;
+        let done_by_count = expected > 0 && collected >= expected;
+        if done_by_total || done_by_count || page_len < POST_LIST_PAGE_SIZE {
+            break;
+        }
+        page = page.saturating_add(1);
+        if page > 1_000 {
+            break;
+        }
+    }
+    Ok(ids)
+}
+
+fn refuse_non_empty_without_force(preview: &DeletePreview, force: bool) -> Result<()> {
+    if preview.category.item_count <= 0 || force {
+        return Ok(());
+    }
+    let ids = preview
+        .post_ids
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(Error::Usage(format!(
+        "refusing to delete non-empty category {id} (item_count={count}, post_ids=[{ids}]); pass --force with --yes (server effect on member posts is unverified offline)",
+        id = preview.category.category_id,
+        count = preview.category.item_count,
+    )))
 }
 
 fn merge_category(mut current: Category, arg: &UpdateArgs) -> Category {
@@ -244,7 +325,12 @@ fn write_blog_human(
     depth: usize,
 ) -> Result<()> {
     let indent = "  ".repeat(depth);
-    let mut line = format!("{indent}{} ({})", cat.title, cat.category_id);
+    let mut line = format!(
+        "{indent}{} ({}) [{count} posts]",
+        cat.title,
+        cat.category_id,
+        count = cat.item_count
+    );
     if !cat.description.is_empty() && cat.description != cat.title {
         line = format!("{line} - {}", cat.description);
     }

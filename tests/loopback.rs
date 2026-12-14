@@ -41,7 +41,12 @@ fn assert_pat(req: &common::CapturedRequest) {
 }
 
 fn categories_json() -> String {
-    r#"{"categories":[{"categoryId":3,"title":"Rust","description":"rs","itemCount":4,"visible":true,"order":1,"parentId":null}]}"#
+    r#"{"categories":[{"categoryId":3,"title":"Rust","description":"rs","itemCount":4,"visible":true,"order":1,"parentId":null},{"categoryId":5,"title":"Empty","description":"","itemCount":0,"visible":true,"order":2,"parentId":null}]}"#
+        .to_owned()
+}
+
+fn category_posts_json() -> String {
+    r#"{"pageIndex":1,"pageSize":100,"postsCount":4,"postList":[{"id":11,"title":"a"},{"id":22,"title":"b"},{"id":33,"title":"c"},{"id":44,"title":"d"}]}"#
         .to_owned()
 }
 
@@ -276,46 +281,64 @@ async fn ing_create_is_private_and_delete_yes_json() {
     server.shutdown().await;
 }
 
+fn category_crud_router(req: &common::CapturedRequest) -> MockResponse {
+    assert_pat(req);
+    let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+    match (req.method.as_str(), path) {
+        ("GET", "/write/v2/blog-category-types/1/categories") => {
+            MockResponse::json(200, categories_json())
+        }
+        ("GET", "/write/category/site") => {
+            MockResponse::json(200, r#"[{"id":8,"title":"Programming","parentId":0}]"#)
+        }
+        ("POST", "/write/category/blog/1") => {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["title"], "Rust");
+            assert_eq!(body["visible"], false);
+            assert_eq!(body["description"], "notes");
+            MockResponse::json(200, r#"{"categoryId":9,"title":"Rust"}"#)
+        }
+        ("PUT", "/write/category/blog/3") => {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["categoryId"], 3);
+            assert_eq!(body["title"], "New");
+            assert_eq!(body["description"], "rs");
+            assert_eq!(body["itemCount"], 4);
+            assert_eq!(body["visible"], true);
+            assert_eq!(body["order"], 1);
+            MockResponse::text(200, "")
+        }
+        ("DELETE", "/write/category/blog/3" | "/write/category/blog/5") => {
+            MockResponse::text(200, "")
+        }
+        ("GET", "/write/posts/list") => {
+            assert!(
+                req.path.contains("cid=3") || req.path.contains("cid=5"),
+                "{}",
+                req.path
+            );
+            if req.path.contains("cid=5") {
+                MockResponse::json(
+                    200,
+                    r#"{"pageIndex":1,"pageSize":100,"postsCount":0,"postList":[]}"#,
+                )
+            } else {
+                MockResponse::json(200, category_posts_json())
+            }
+        }
+        ("GET", "/write/tags/list") => MockResponse::json(
+            200,
+            r#"[{"id":1,"name":"cli","useCount":5,"privateUseCount":1,"createTime":"2026-01-02T03:04:05","isPreset":false,"order":2}]"#,
+        ),
+        _ => MockResponse::json(404, format!(r#"{{"message":"unexpected {}"}}"#, req.path)),
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn category_crud_tag_list_and_site_send_pat() {
-    let server = LoopbackServer::start(router(|req| {
-        assert_pat(req);
-        let path = req.path.split('?').next().unwrap_or(req.path.as_str());
-        match (req.method.as_str(), path) {
-            ("GET", "/write/v2/blog-category-types/1/categories") => {
-                MockResponse::json(200, categories_json())
-            }
-            ("GET", "/write/category/site") => {
-                MockResponse::json(200, r#"[{"id":8,"title":"Programming","parentId":0}]"#)
-            }
-            ("POST", "/write/category/blog/1") => {
-                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-                assert_eq!(body["title"], "Rust");
-                assert_eq!(body["visible"], false);
-                assert_eq!(body["description"], "notes");
-                MockResponse::json(200, r#"{"categoryId":9,"title":"Rust"}"#)
-            }
-            ("PUT", "/write/category/blog/3") => {
-                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
-                assert_eq!(body["categoryId"], 3);
-                assert_eq!(body["title"], "New");
-                assert_eq!(body["description"], "rs");
-                assert_eq!(body["itemCount"], 4);
-                assert_eq!(body["visible"], true);
-                assert_eq!(body["order"], 1);
-                MockResponse::text(200, "")
-            }
-            ("DELETE", "/write/category/blog/3") => MockResponse::text(200, ""),
-            ("GET", "/write/tags/list") => MockResponse::json(
-                200,
-                r#"[{"id":1,"name":"cli","useCount":5,"privateUseCount":1,"createTime":"2026-01-02T03:04:05","isPreset":false,"order":2}]"#,
-            ),
-            _ => MockResponse::json(404, format!(r#"{{"message":"unexpected {}"}}"#, req.path)),
-        }
-    }))
-    .await;
-
+    let server = LoopbackServer::start(router(category_crud_router)).await;
     let base = server.write_api_base.clone();
+
     let listed = CliCommand::new(&["--json", "category", "list"])
         .write_api_base(&base)
         .run()
@@ -360,13 +383,13 @@ async fn category_crud_tag_list_and_site_send_pat() {
     assert_eq!(updated.stdout_json()["title"], "New");
     assert_eq!(updated.stdout_json()["item_count"], 4);
 
-    let deleted = CliCommand::new(&["--json", "category", "delete", "3", "--yes"])
+    let deleted = CliCommand::new(&["--json", "category", "delete", "5", "--yes"])
         .write_api_base(&base)
         .run()
         .await;
     assert_eq!(deleted.status, Some(0), "stderr={}", deleted.stderr);
     assert_eq!(deleted.stdout_json()["deleted"], true);
-    assert_eq!(deleted.stdout_json()["id"], 3);
+    assert_eq!(deleted.stdout_json()["id"], 5);
 
     let tags = CliCommand::new(&["--json", "tag", "list"])
         .write_api_base(&base)
@@ -418,13 +441,106 @@ async fn category_list_json_flattens_nested_parents() {
         .run()
         .await;
     assert_eq!(human.status, Some(0), "stderr={}", human.stderr);
-    assert!(human.stdout.contains("Dev (1)"), "stdout={}", human.stdout);
     assert!(
-        human.stdout.contains("  Rust (2)"),
+        human.stdout.contains("Dev (1) [0 posts]"),
+        "stdout={}",
+        human.stdout
+    );
+    assert!(
+        human.stdout.contains("  Rust (2) [1 posts]"),
         "stdout={}",
         human.stdout
     );
 
+    server.shutdown().await;
+}
+
+fn category_delete_router(req: &common::CapturedRequest) -> MockResponse {
+    assert_pat(req);
+    let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+    match (req.method.as_str(), path) {
+        ("GET", "/write/v2/blog-category-types/1/categories") => {
+            MockResponse::json(200, categories_json())
+        }
+        ("GET", "/write/posts/list") => {
+            assert!(
+                req.path.contains("cid=3") || req.path.contains("cid=5"),
+                "{}",
+                req.path
+            );
+            if req.path.contains("cid=5") {
+                MockResponse::json(
+                    200,
+                    r#"{"pageIndex":1,"pageSize":100,"postsCount":0,"postList":[]}"#,
+                )
+            } else {
+                MockResponse::json(200, category_posts_json())
+            }
+        }
+        ("DELETE", "/write/category/blog/3") => MockResponse::text(200, ""),
+        ("DELETE", _) => MockResponse::json(500, r#"{"message":"unexpected delete"}"#),
+        _ => MockResponse::json(404, format!(r#"{{"message":"unexpected {}"}}"#, req.path)),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn category_delete_dry_run_previews_posts_without_delete() {
+    let server = LoopbackServer::start(router(category_delete_router)).await;
+
+    let out = CliCommand::new(&["--json", "category", "delete", "3", "--dry-run"])
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_dry_run_ok(&out, "DELETE");
+    let body = &out.stdout_json()["body"];
+    assert_eq!(body["id"], 3);
+    assert_eq!(body["title"], "Rust");
+    assert_eq!(body["item_count"], 4);
+    assert_eq!(body["post_ids"][0], 11);
+    assert_eq!(body["post_ids"][3], 44);
+    assert_eq!(body["non_empty"], true);
+    assert_eq!(body["requires_force"], true);
+
+    let methods: Vec<_> = server
+        .requests()
+        .into_iter()
+        .map(|req| req.method)
+        .collect();
+    assert!(methods.iter().all(|m| m == "GET"), "{methods:?}");
+    assert!(!methods.iter().any(|m| m == "DELETE"), "{methods:?}");
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn category_delete_refuses_non_empty_without_force() {
+    let server = LoopbackServer::start(router(category_delete_router)).await;
+    let base = server.write_api_base.clone();
+
+    let refused = CliCommand::new(&["--json", "category", "delete", "3", "--yes"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(refused.status, Some(2), "stderr={}", refused.stderr);
+    assert_eq!(refused.stdout, "");
+    assert_eq!(refused.stderr_json()["error"]["code"], "usage");
+    assert!(
+        refused.stderr.contains("item_count=4"),
+        "stderr={}",
+        refused.stderr
+    );
+    assert!(
+        refused.stderr.contains("post_ids=[11, 22, 33, 44]"),
+        "stderr={}",
+        refused.stderr
+    );
+
+    let forced = CliCommand::new(&["--json", "category", "delete", "3", "--yes", "--force"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(forced.status, Some(0), "stderr={}", forced.stderr);
+    assert_eq!(forced.stdout_json()["deleted"], true);
+    assert_eq!(forced.stdout_json()["id"], 3);
     server.shutdown().await;
 }
 
@@ -1049,11 +1165,7 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     assert_eq!(cat.stdout_json()["body"]["title"], "Rust");
     assert_eq!(cat.stdout_json()["body"]["visible"], true);
 
-    let cat_delete = CliCommand::new(&["--json", "category", "delete", "3", "--dry-run"])
-        .write_api_base(&write)
-        .run()
-        .await;
-    assert_dry_run_ok(&cat_delete, "DELETE");
+    // category delete --dry-run issues read-only GETs; covered separately.
 
     let home = common::temp_home();
     let png = home.join("x.png");

@@ -307,17 +307,24 @@ an empty body; then success is `{"created":true}`.
 | `category list --site` | Array of `{id,title,parent_id?,children?}` |
 | `category create <title> …` | `{category_id?,title,visible,description}` |
 | `category update <id> …` | Updated category object (same `category_id`, always includes `parent_id`) |
-| `category delete <id> --yes` | `{"id":…,"deleted":true}` |
-| create/update/delete `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
+| `category delete <id> --yes` | `{"id":…,"deleted":true}` (empty categories only; non-empty needs `--force`) |
+| `category delete <id> --yes --force` | Same delete success shape when `item_count` > 0 |
+| create/update `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
 | `category update … --dry-run` | Same dry-run object; `body` has `categoryId` plus only supplied fields (correct JSON types); omitted fields and `itemCount` are listed in `unchanged_fields` (kept from the current category). No network. |
+| `category delete … --dry-run` | `{"dry_run":true,"method":"DELETE","target","body"}` where `body` is `{id,title,item_count,post_ids,non_empty,requires_force}`; read-only GETs only (no `DELETE`) |
 
 `category list` is `GET /v2/blog-category-types/1/categories`. Create is
 `POST /category/blog/1` (`title`, `visible`, `description`; `--hidden` sets
 `visible` false). Update fetches the current row and `PUT /category/blog/{id}`
 with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`.
-Dry-run does not fetch; it prints supplied fields only and lists the rest in
-`unchanged_fields` (no `"unchanged"` placeholders in typed slots).
-Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
+Update dry-run does not fetch; it prints supplied fields only and lists the
+rest in `unchanged_fields` (no `"unchanged"` placeholders in typed slots).
+Delete is `DELETE /category/blog/{id}`. Delete dry-run (and the real delete
+guard) fetches the category plus `GET /posts/list?cid=` so `body` reports
+`item_count` and `post_ids`; it never sends `DELETE`. Non-empty categories
+require `--force` with `--yes`. Server-side fate of member posts on a
+non-empty delete is **UNVERIFIED** offline. `--dry-run` is checked before
+`--yes`.
 
 Create and update do **not** send or accept a parent. Official
 `cnblogs/vscode-cnb` create/update DTOs (`PostCatAddDto`, `PostCatUpdateDto`)

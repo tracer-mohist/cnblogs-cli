@@ -133,7 +133,10 @@ lives in `auth/`, users still run `cnblogs user …`.
   dry-runs that skip a fetch may also include `unchanged_fields` (string
   names kept from the current resource) instead of placeholder values in
   typed `body` slots. Destructive ops require `--yes` or `Error::Usage`
-  (exit 2). No network on dry-run. Deletes check `--dry-run` before `--yes`.
+  (exit 2). No write on dry-run; most dry-runs also skip the network.
+  `category delete --dry-run` is the exception: it issues read-only GETs for
+  the post preview and never sends `DELETE`. Deletes check `--dry-run`
+  before `--yes`.
 - `post create` / `update` / `delete` use `POST /posts` and `DELETE /posts/{id}`
   on the write API. Create sends `id: -1`, `isMarkdown: true`, `postType: 1`,
   `isDraft: !publish`. Markdown files may start with a **YAML subset** front
@@ -179,6 +182,13 @@ lives in `auth/`, users still run `cnblogs user …`.
   so the id is preserved. Create/update payloads do not include `parentId`
   (write-side parent support is **UNVERIFIED** offline; vscode-cnb DTOs omit
   it). `category delete` is `DELETE /category/blog/{id}`.
+  Before delete (including `--dry-run`), the CLI loads the category and
+  `GET /posts/list?cid=` for `item_count` / `post_ids`. A non-empty category
+  (`item_count` > 0) is refused unless `--force` is passed with `--yes`.
+  What the write API does to member posts when a non-empty category is
+  deleted is **UNVERIFIED** offline (no live write in this repository);
+  the CLI therefore requires an explicit `--force` rather than documenting
+  detach-or-reject as fact.
 - `tag list` is `GET /tags/list` (id, name, use counts). There is no write-API
   command to rename, merge, or delete a tag across the blog; the supported
   write surface (same as `cnblogs/vscode-cnb`) only lists tags. Change tags by
