@@ -463,6 +463,91 @@ async fn post_list_search_and_show_full() {
     server.shutdown().await;
 }
 
+fn query_u64(path: &str, key: &str) -> Option<u64> {
+    let query = path.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (k, v) = pair.split_once('=')?;
+        (k == key).then(|| v.parse().ok()).flatten()
+    })
+}
+
+const WRITE_LIST_TOTAL: u64 = 106;
+
+fn wraparound_write_list_mock(req: &common::CapturedRequest) -> MockResponse {
+    assert_pat(req);
+    assert!(
+        req.path.starts_with("/write/posts/list"),
+        "path {}",
+        req.path
+    );
+    assert_eq!(query_u64(&req.path, "t"), Some(1), "{}", req.path);
+    let requested = query_u64(&req.path, "p").unwrap_or(1);
+    let page_size = query_u64(&req.path, "s").unwrap_or(100);
+    let last_page = WRITE_LIST_TOTAL.div_ceil(page_size);
+    // Mimic production wraparound: any page past the last returns page 1.
+    let page_index = if requested > last_page { 1 } else { requested };
+    let item_count = if page_index == last_page && !WRITE_LIST_TOTAL.is_multiple_of(page_size) {
+        WRITE_LIST_TOTAL % page_size
+    } else {
+        page_size
+    };
+    let items: Vec<String> = (1..=item_count)
+        .map(|n| {
+            format!(
+                r#"{{"id":{n},"title":"Post {n}","url":"https://example.test/p/{n}","isDraft":false,"isPublished":true,"isMarkdown":true,"accessPermission":0,"viewCount":1,"datePublished":"2026-01-02T03:04:05"}}"#
+            )
+        })
+        .collect();
+    MockResponse::json(
+        200,
+        format!(
+            r#"{{"pageIndex":{page_index},"pageSize":{page_size},"postsCount":{WRITE_LIST_TOTAL},"postList":[{}]}}"#,
+            items.join(",")
+        ),
+    )
+}
+
+async fn assert_write_list_page(
+    base: &str,
+    page_size: &str,
+    page_index: &str,
+    expect_index: u64,
+    expect_len: usize,
+) {
+    let out = CliCommand::new(&[
+        "--json",
+        "post",
+        "list",
+        "--include-drafts",
+        "--page-size",
+        page_size,
+        "--page-index",
+        page_index,
+    ])
+    .write_api_base(base)
+    .run()
+    .await;
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    let value = out.stdout_json();
+    assert_eq!(value["page_index"], expect_index);
+    assert_eq!(value["total_count"], WRITE_LIST_TOTAL);
+    assert_eq!(value["items"].as_array().unwrap().len(), expect_len);
+}
+
+/// Write API `GET /posts/list` wraps past the last page to page 1 (#58).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_list_include_drafts_past_last_page_is_empty() {
+    let server = LoopbackServer::start(router(wraparound_write_list_mock)).await;
+    let base = server.write_api_base.clone();
+
+    assert_write_list_page(&base, "100", "1", 1, 100).await;
+    assert_write_list_page(&base, "100", "2", 2, 6).await;
+    assert_write_list_page(&base, "100", "3", 3, 0).await;
+    assert_write_list_page(&base, "10", "12", 12, 0).await;
+
+    server.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn post_create_metadata_update_body_update_and_delete() {
     let server = LoopbackServer::start(router(write_post_mock)).await;
