@@ -121,7 +121,13 @@ lives in `auth/`, users still run `cnblogs user …`.
   Message prefers JSON `message` / `Message`; otherwise the status reason
   phrase. Transport/timeout failures → `Error::Io` (exit 6). JSON parse
   failures → `Error::Decode` (exit 7).
-- **No automatic retries** (CLI is single-shot; writes are not idempotent).
+- **GET transport retries**: idempotent GET requests that fail with a
+  transient transport/timeout error are retried automatically up to 3
+  attempts with exponential backoff (100ms, then 200ms). When retries are
+  exhausted, the command still exits 6 and the message includes
+  `transport error after N attempts`. HTTP status errors (auth, not-found,
+  other 4xx/5xx) are not retried. POST/PUT/DELETE are never retried
+  automatically (writes are not idempotent).
 - Write helpers (`shared/write_guard.rs`): `--dry-run` emits
   `{"dry_run":true,"method","target","body"}` (secrets → `***`); destructive
   ops require `--yes` or `Error::Usage` (exit 2). No network on dry-run.

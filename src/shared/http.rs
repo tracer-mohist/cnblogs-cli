@@ -17,6 +17,13 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Default total request timeout (overridable per request).
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Maximum attempts for idempotent GET requests on transient transport errors
+/// (initial try plus retries).
+pub(crate) const GET_TRANSPORT_MAX_ATTEMPTS: u32 = 3;
+
+/// Base delay before the first GET transport retry; doubles each attempt.
+const GET_TRANSPORT_RETRY_BASE: Duration = Duration::from_millis(100);
+
 /// Wrapper around `reqwest::Client` with auth defaults and typed error mapping.
 #[derive(Debug, Clone)]
 pub(crate) struct ApiClient {
@@ -31,24 +38,28 @@ impl ApiClient {
     pub(crate) fn get(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
         ApiRequestBuilder {
             builder: self.client.request(Method::GET, url.as_ref()),
+            retry_transport: true,
         }
     }
 
     pub(crate) fn post(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
         ApiRequestBuilder {
             builder: self.client.request(Method::POST, url.as_ref()),
+            retry_transport: false,
         }
     }
 
     pub(crate) fn put(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
         ApiRequestBuilder {
             builder: self.client.request(Method::PUT, url.as_ref()),
+            retry_transport: false,
         }
     }
 
     pub(crate) fn delete(&self, url: impl AsRef<str>) -> ApiRequestBuilder {
         ApiRequestBuilder {
             builder: self.client.request(Method::DELETE, url.as_ref()),
+            retry_transport: false,
         }
     }
 }
@@ -123,6 +134,8 @@ impl ApiClientBuilder {
 /// Fluent request builder that maps non-2xx and transport failures to [`Error`].
 pub(crate) struct ApiRequestBuilder {
     builder: RequestBuilder,
+    /// When true (GET only), retry transient transport failures with backoff.
+    retry_transport: bool,
 }
 
 impl ApiRequestBuilder {
@@ -149,9 +162,53 @@ impl ApiRequestBuilder {
     }
 
     /// Send and require 2xx; return the raw [`Response`].
+    ///
+    /// Idempotent GET requests retry transient transport failures up to
+    /// [`GET_TRANSPORT_MAX_ATTEMPTS`] times. POST/PUT/DELETE are never retried.
     pub(crate) async fn send(self) -> Result<Response> {
-        let resp = self.builder.send().await.map_err(map_reqwest_error)?;
-        ensure_success(resp).await
+        let Self {
+            builder,
+            retry_transport,
+        } = self;
+
+        if !retry_transport {
+            return send_once(builder).await;
+        }
+
+        let max_attempts = GET_TRANSPORT_MAX_ATTEMPTS;
+        let mut pending = Some(builder);
+        let mut attempt = 0_u32;
+        while let Some(current) = pending.take() {
+            attempt += 1;
+            let is_last = attempt >= max_attempts;
+            let to_send = if is_last {
+                current
+            } else if let Some(clone) = current.try_clone() {
+                pending = Some(current);
+                clone
+            } else {
+                // Body cannot be cloned (streaming); fall back to a single try.
+                current
+            };
+
+            match send_once(to_send).await {
+                Ok(resp) => return Ok(resp),
+                Err(err) if is_transient_transport(&err) && pending.is_some() => {
+                    let delay = GET_TRANSPORT_RETRY_BASE.saturating_mul(1 << (attempt - 1));
+                    tokio::time::sleep(delay).await;
+                }
+                Err(err) if is_transient_transport(&err) => {
+                    return Err(Error::Io(format!(
+                        "transport error after {attempt} attempts: {err}"
+                    )));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+
+        Err(Error::Io(
+            "transport error: retry loop ended without a result".into(),
+        ))
     }
 
     /// Send, require 2xx, deserialize JSON body.
@@ -171,6 +228,15 @@ impl ApiRequestBuilder {
         let resp = self.send().await?;
         Ok(resp.status().as_u16())
     }
+}
+
+async fn send_once(builder: RequestBuilder) -> Result<Response> {
+    let resp = builder.send().await.map_err(map_reqwest_error)?;
+    ensure_success(resp).await
+}
+
+fn is_transient_transport(err: &Error) -> bool {
+    matches!(err, Error::Io(_))
 }
 
 #[expect(
@@ -238,6 +304,25 @@ mod tests {
 
     use super::*;
 
+    async fn drain_request(stream: &mut tokio::net::TcpStream) {
+        let mut buf = [0_u8; 8192];
+        let mut total = Vec::new();
+        // Drain request headers (stop at blank line).
+        loop {
+            if total.windows(4).any(|w| w == b"\r\n\r\n") {
+                break;
+            }
+            let n = match stream.read(&mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            total.extend_from_slice(&buf[..n]);
+            if total.len() > 64 * 1024 {
+                break;
+            }
+        }
+    }
+
     async fn spawn_http_server(
         status_line: &'static str,
         body: &'static str,
@@ -248,22 +333,7 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut buf = [0_u8; 8192];
-            let mut total = Vec::new();
-            // Drain request headers (stop at blank line).
-            loop {
-                if total.windows(4).any(|w| w == b"\r\n\r\n") {
-                    break;
-                }
-                let n = match stream.read(&mut buf).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                total.extend_from_slice(&buf[..n]);
-                if total.len() > 64 * 1024 {
-                    break;
-                }
-            }
+            drain_request(&mut stream).await;
 
             if let Some(delay) = hold {
                 tokio::time::sleep(delay).await;
@@ -279,6 +349,64 @@ mod tests {
         });
 
         format!("http://{addr}/")
+    }
+
+    /// Accept up to `drop_first` connections and close them with no response,
+    /// then serve a successful JSON body once.
+    async fn spawn_drop_then_ok(
+        drop_first: usize,
+        body: &'static str,
+    ) -> (String, Arc<Mutex<usize>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(0_usize));
+        let counter = Arc::clone(&hits);
+
+        tokio::spawn(async move {
+            for i in 0..drop_first {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    return;
+                };
+                *counter.lock().unwrap() = i + 1;
+                drain_request(&mut stream).await;
+                // Close without writing a response → client transport error.
+                drop(stream.shutdown().await);
+            }
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            *counter.lock().unwrap() = drop_first + 1;
+            drain_request(&mut stream).await;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(response.as_bytes()).await);
+            drop(stream.shutdown().await);
+        });
+
+        (format!("http://{addr}/"), hits)
+    }
+
+    /// Always drop the connection after reading the request (no HTTP response).
+    async fn spawn_always_drop(max_accepts: usize) -> (String, Arc<Mutex<usize>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(0_usize));
+        let counter = Arc::clone(&hits);
+
+        tokio::spawn(async move {
+            for i in 0..max_accepts {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    return;
+                };
+                *counter.lock().unwrap() = i + 1;
+                drain_request(&mut stream).await;
+                drop(stream.shutdown().await);
+            }
+        });
+
+        (format!("http://{addr}/"), hits)
     }
 
     fn test_client(request_timeout: Duration) -> ApiClient {
@@ -424,6 +552,100 @@ mod tests {
             raw.contains("authorization-type: pat"),
             "missing Authorization-Type in {raw}"
         );
+    }
+
+    #[tokio::test]
+    async fn get_retries_transport_then_succeeds() {
+        let (base, hits) =
+            spawn_drop_then_ok(2, r#"{"DisplayName":"alice","SpaceUserId":1}"#).await;
+        let client = test_client(Duration::from_secs(2));
+        let sample: SampleUser = client.get(base).json_body().await.unwrap();
+        assert_eq!(sample.display_name, "alice");
+        assert_eq!(
+            *hits.lock().unwrap(),
+            3,
+            "expected two dropped attempts then one success"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_exhausted_transport_retries_reports_attempts() {
+        let max_attempts = usize::try_from(GET_TRANSPORT_MAX_ATTEMPTS).unwrap();
+        let (base, hits) = spawn_always_drop(max_attempts).await;
+        let client = test_client(Duration::from_secs(2));
+        let err = client.get(base).status().await.unwrap_err();
+        let Error::Io(ref message) = err else {
+            panic!("expected Io, got {err:?}");
+        };
+        assert!(
+            message.contains("transport error"),
+            "missing transport phrase: {message}"
+        );
+        assert!(
+            message.contains(&format!("{GET_TRANSPORT_MAX_ATTEMPTS} attempts")),
+            "missing attempt count: {message}"
+        );
+        assert_eq!(err.exit_code(), 6);
+        assert_eq!(
+            *hits.lock().unwrap(),
+            max_attempts,
+            "should exhaust all GET attempts"
+        );
+    }
+
+    #[tokio::test]
+    async fn post_does_not_retry_transport_failure() {
+        let (base, hits) = spawn_always_drop(3).await;
+        let client = test_client(Duration::from_secs(2));
+        let err = client
+            .post(&base)
+            .json(&serde_json::json!({"x": 1}))
+            .status()
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, Error::Io(ref message) if !message.contains("after")),
+            "POST must not wrap exhausted-retry wording: {err:?}"
+        );
+        assert_eq!(err.exit_code(), 6);
+        // Give a brief moment in case a forbidden retry would have arrived.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            *hits.lock().unwrap(),
+            1,
+            "POST must not retry after a transport failure"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_does_not_retry_http_4xx() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(0_usize));
+        let counter = Arc::clone(&hits);
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            *counter.lock().unwrap() += 1;
+            drain_request(&mut stream).await;
+            let body = r#"{"Message":"bad token"}"#;
+            let response = format!(
+                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            drop(stream.write_all(response.as_bytes()).await);
+            drop(stream.shutdown().await);
+            // A second accept would hang the test if the client retried; use a short deadline.
+            drop(tokio::time::timeout(Duration::from_millis(80), listener.accept()).await);
+        });
+
+        let client = test_client(Duration::from_secs(2));
+        let err = client
+            .get(format!("http://{addr}/"))
+            .status()
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Auth(_)), "expected Auth, got {err:?}");
+        assert_eq!(*hits.lock().unwrap(), 1);
     }
 
     #[test]

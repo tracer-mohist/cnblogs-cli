@@ -71,6 +71,8 @@ pub(crate) struct MockResponse {
     pub(crate) status: u16,
     pub(crate) content_type: String,
     pub(crate) body: Vec<u8>,
+    /// When true, close the socket with no HTTP response (transport failure).
+    pub(crate) drop_connection: bool,
 }
 
 impl MockResponse {
@@ -79,6 +81,7 @@ impl MockResponse {
             status,
             content_type: "application/json; charset=utf-8".into(),
             body: body.as_ref().to_vec(),
+            drop_connection: false,
         }
     }
 
@@ -87,6 +90,17 @@ impl MockResponse {
             status,
             content_type: "text/plain; charset=utf-8".into(),
             body: body.as_ref().to_vec(),
+            drop_connection: false,
+        }
+    }
+
+    /// Simulate a transient transport failure (no bytes written).
+    pub(crate) fn drop_connection() -> Self {
+        Self {
+            status: 0,
+            content_type: String::new(),
+            body: Vec::new(),
+            drop_connection: true,
         }
     }
 }
@@ -123,6 +137,10 @@ impl LoopbackServer {
                 {
                     let mut guard = reqs.lock().expect("requests lock");
                     guard.push(captured);
+                }
+                if response.drop_connection {
+                    drop(stream.shutdown().await);
+                    continue;
                 }
                 write_http_response(&mut stream, &response).await;
             }
