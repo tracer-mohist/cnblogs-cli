@@ -100,6 +100,8 @@ pub(crate) struct PostFullJson {
     pub(crate) id: u64,
     pub(crate) title: String,
     pub(crate) url: String,
+    /// Post summary; same field as public `post list` `description`.
+    pub(crate) description: String,
     pub(crate) post_body: String,
     pub(crate) category_ids: Vec<i64>,
     pub(crate) tags: Vec<String>,
@@ -128,6 +130,11 @@ impl PostFullJson {
             id = self.id,
             title = self.title,
         );
+        if !self.description.is_empty() {
+            head.push_str("description: ");
+            head.push_str(&self.description);
+            head.push('\n');
+        }
         if !self.category_ids.is_empty() {
             let ids = self
                 .category_ids

@@ -290,7 +290,7 @@ const AGENT_RULES: &[&str] = &[
     "Public reads of another user's blog stay on https://api.cnblogs.com/api where the command says so.",
     "Use --dry-run on mutating write commands before sending; dry-run does no network and redacts secrets as ***.",
     "Deletes require --yes unless --dry-run; evaluate --dry-run before --yes.",
-    "post create defaults to draft; pass --publish to publish. post update keeps omitted fields and publish status unless flagged.",
+    "post create defaults to draft; pass --publish to publish. post update keeps omitted fields and publish status unless flagged. --description / front matter description sets the post summary (write-API description).",
     "This skill command is a read-only prompt only; it is not a publish facade and does not call the network.",
 ];
 
@@ -308,7 +308,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "create or update a Markdown post",
         use_command: "post create | post update",
-        notes: "write API; default create is draft; --dry-run first",
+        notes: "write API; default create is draft; --description for summary; --dry-run first",
     },
     DecisionEntry {
         goal: "list drafts or search own posts",
@@ -318,7 +318,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "read full post Markdown including drafts",
         use_command: "post show <id> --full",
-        notes: "write API GET /posts/{id}",
+        notes: "write API GET /posts/{id}; JSON includes description (summary)",
     },
     DecisionEntry {
         goal: "manage categories",

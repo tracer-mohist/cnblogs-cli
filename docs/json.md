@@ -137,7 +137,7 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 | `post list <blog>` | Array of OpenAPI posts (another user's public blog) |
 | `post list` / `--include-drafts` / `--category-id` / `--search` | Write-API page: `items`, `page_index`, `page_size`, `total_count` |
 | `post show <id>` | `{"id":…,"markdown":"…"}` |
-| `post show <id> --full` | Write-API post (`id`,`title`,`url`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
+| `post show <id> --full` | Write-API post (`id`,`title`,`url`,`description`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
 | `post show <id> --comments` | Same as `post comment list` (comment array) |
 | `post create <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
 | `post update <id> [file.md\|-] …` | `{"id":…,"published":bool}` (file optional; metadata-only keeps the body) |
@@ -159,7 +159,10 @@ the network; it cannot resolve current values, so omitted fields appear only in
 slots). Unresolved category names appear as `categoryNames`. Delete without
 `--yes` and without `--dry-run` → Usage exit `2`. `--dry-run` is checked first.
 Front matter is a YAML subset: `title`, `categories`, `tags`,
-`draft` only (see architecture docs). File path `-` reads Markdown from stdin.
+`description`, `draft` only (see architecture docs). `--description` /
+front matter `description` sets the post summary (write-API `description`,
+same field as public `post list` `description`). On update, omit it to leave
+the current summary unchanged. File path `-` reads Markdown from stdin.
 
 `post list <blog>` is the public OpenAPI list. With no blog name, or with
 `--include-drafts`, `--category-id`, or `--search`, the list is
@@ -233,6 +236,7 @@ an empty body; then success is `{"created":true}`.
   "id": 42,
   "title": "Draft note",
   "url": "https://www.cnblogs.com/ada/p/42",
+  "description": "Short summary for the public list",
   "post_body": "# Draft note\n\nBody…",
   "category_ids": [3],
   "tags": ["cli"],

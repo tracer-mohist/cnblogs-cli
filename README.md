@@ -58,6 +58,7 @@ cnblogs post create ./post.md                  # draft
 cnblogs post create ./post.md --publish --category-id 3 --tag cli
 printf '%s\n' '---' 'title: from stdin' '---' '' 'body' | cnblogs post create - --dry-run
 cnblogs post update 123 --title 'New'             # keeps body and publish status
+cnblogs post update 123 --description 'Summary'   # set/clear post summary
 cnblogs post update 123 ./post.md --draft
 cnblogs post delete 123 --dry-run                 # no --yes required
 cnblogs post delete 123 --yes
@@ -65,7 +66,7 @@ cnblogs post delete 123 --yes
 cnblogs post list --include-drafts --page-size 20
 cnblogs post list --search rust --category-id 3
 cnblogs post list your-blog                       # another user's public posts
-cnblogs post show 123 --full                      # raw Markdown + metadata
+cnblogs post show 123 --full                      # raw Markdown + metadata + description
 cnblogs post show 123 --comments --page-size 20
 
 cnblogs category list

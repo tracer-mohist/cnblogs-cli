@@ -103,6 +103,11 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "tag", value_parser = NonEmptyStringValueParser::new())]
     pub(crate) tag: Vec<String>,
 
+    /// Post summary (`description` on the write API / public list). Overrides front matter `description`.
+    /// On update, omit to leave the current summary unchanged; pass an empty value to clear it.
+    #[arg(long = "description", num_args = 1, allow_hyphen_values = true)]
+    pub(crate) description: Option<String>,
+
     /// Save as draft (`publish=false`). On create, this is the default when unspecified.
     #[arg(long = "draft", conflicts_with = "publish")]
     pub(crate) draft: bool,

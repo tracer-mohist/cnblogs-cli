@@ -455,6 +455,7 @@ fn parse_post_full(text: &str, id: u64) -> Result<PostFullJson> {
         id: parsed_id,
         title: json_str(obj, "title"),
         url: json_str(obj, "url"),
+        description: json_str(obj, "description"),
         post_body: json_str(obj, "postBody"),
         category_ids: json_i64_array(obj.get("categoryIds")),
         tags: json_string_array(obj.get("tags")),

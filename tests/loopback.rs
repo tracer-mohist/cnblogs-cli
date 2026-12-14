@@ -46,8 +46,17 @@ fn categories_json() -> String {
 }
 
 fn blog_post_json(title: &str, body: &str, is_draft: bool) -> String {
+    blog_post_json_with_description(title, body, "", is_draft)
+}
+
+fn blog_post_json_with_description(
+    title: &str,
+    body: &str,
+    description: &str,
+    is_draft: bool,
+) -> String {
     format!(
-        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
+        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","description":"{description}","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
         published = !is_draft
     )
 }
@@ -390,7 +399,10 @@ fn write_post_mock(req: &common::CapturedRequest) -> MockResponse {
         return MockResponse::json(200, blog_post_json("Old", "keep-me", true));
     }
     if req.method == "GET" && path == "/write/posts/7" {
-        return MockResponse::json(200, blog_post_json("Full", "# Body", false));
+        return MockResponse::json(
+            200,
+            blog_post_json_with_description("Full", "# Body", "Public summary", false),
+        );
     }
     if req.method == "GET" && path == "/write/v2/blog-category-types/1/categories" {
         return MockResponse::json(200, categories_json());
@@ -404,6 +416,9 @@ fn write_post_mock(req: &common::CapturedRequest) -> MockResponse {
             assert!(body["postBody"].as_str().unwrap().contains("body"));
             assert_eq!(body["title"], "from-stdin");
             assert_eq!(body["categoryIds"], serde_json::json!([3]));
+            if let Some(description) = body.get("description") {
+                assert!(description.is_string(), "{description}");
+            }
             return MockResponse::json(200, r#"{"id":88,"title":"from-stdin"}"#);
         }
         assert_eq!(body["id"], 42);
@@ -455,6 +470,7 @@ async fn post_list_search_and_show_full() {
         .await;
     assert_eq!(shown.status, Some(0), "stderr={}", shown.stderr);
     assert_eq!(shown.stdout_json()["title"], "Full");
+    assert_eq!(shown.stdout_json()["description"], "Public summary");
     assert_eq!(shown.stdout_json()["post_body"], "# Body");
     assert_eq!(shown.stdout_json()["is_markdown"], true);
     assert_eq!(shown.stdout_json()["category_ids"][0], 3);
@@ -864,6 +880,7 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     assert_eq!(created["body"]["id"], -1);
     assert_eq!(created["body"]["isDraft"], true);
     assert_eq!(created["body"]["categoryNames"][0], "Rust");
+    assert_eq!(created["body"]["description"], "");
     assert!(!created.to_string().contains(OPENAPI_TOKEN));
 
     let post_update = CliCommand::new(&[
@@ -1000,7 +1017,10 @@ async fn update_dry_run_lists_unchanged_fields_without_placeholders() {
     assert!(post_json["body"].get("isDraft").is_none());
     assert!(post_json["body"].get("categoryIds").is_none());
     assert!(post_json["body"].get("tags").is_none());
-    assert_unchanged_fields(&post_json, &["postBody", "isDraft", "categoryIds", "tags"]);
+    assert_unchanged_fields(
+        &post_json,
+        &["postBody", "isDraft", "categoryIds", "tags", "description"],
+    );
 
     let cat_update = CliCommand::new(&[
         "--json",
@@ -1022,6 +1042,52 @@ async fn update_dry_run_lists_unchanged_fields_without_placeholders() {
     assert!(cat_json["body"].get("order").is_none());
     assert!(cat_json["body"].get("itemCount").is_none());
     assert_unchanged_fields(&cat_json, &["description", "visible", "order", "itemCount"]);
+
+    assert_eq!(server.request_count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_description_dry_run_create_and_update() {
+    let server = LoopbackServer::start(deny_all()).await;
+    let write = server.write_api_base.clone();
+
+    let created = CliCommand::new(&[
+        "--json",
+        "post",
+        "create",
+        "-",
+        "--description",
+        "A summary",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .stdin_str("---\ntitle: with-desc\n---\n\nbody\n")
+    .run()
+    .await;
+    assert_dry_run_ok(&created, "POST");
+    assert_eq!(created.stdout_json()["body"]["description"], "A summary");
+
+    let updated = CliCommand::new(&[
+        "--json",
+        "post",
+        "update",
+        "42",
+        "--description",
+        "Updated summary",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .run()
+    .await;
+    assert_dry_run_ok(&updated, "POST");
+    let report = updated.stdout_json();
+    assert_eq!(report["body"]["description"], "Updated summary");
+    assert!(report["body"].get("title").is_none());
+    assert_unchanged_fields(
+        &report,
+        &["title", "postBody", "isDraft", "categoryIds", "tags"],
+    );
 
     assert_eq!(server.request_count(), 0);
     server.shutdown().await;
