@@ -222,19 +222,25 @@ async fn enrich_write_list_taxonomies(ctx: &Context, page: &mut WritePostPage) -
         let text = match api::show_post_full_text(&ctx.client, item.id).await {
             Ok(text) => text,
             Err(err) => {
-                return Err(
-                    finalize_ambiguous_show_err(&ctx.client, item.id, err, ConfirmVia::OpenApi)
-                        .await,
-                );
+                return Err(finalize_ambiguous_show_err(
+                    &ctx.client,
+                    item.id,
+                    err,
+                    ConfirmVia::OpenApi,
+                )
+                .await);
             }
         };
         let post = match parse_post_full(&text, item.id) {
             Ok(post) => post,
             Err(err) => {
-                return Err(
-                    finalize_ambiguous_show_err(&ctx.client, item.id, err, ConfirmVia::OpenApi)
-                        .await,
-                );
+                return Err(finalize_ambiguous_show_err(
+                    &ctx.client,
+                    item.id,
+                    err,
+                    ConfirmVia::OpenApi,
+                )
+                .await);
             }
         };
         item.category_ids = Some(post.category_ids);
