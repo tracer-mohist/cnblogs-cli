@@ -42,6 +42,10 @@ pub(crate) struct CreateArgs {
     #[arg(long = "hidden")]
     pub(crate) hidden: bool,
 
+    /// Parent category id (`0` = top-level). Validated against the blog list before write.
+    #[arg(long = "parent-id", value_parser = parse_parent_id_arg)]
+    pub(crate) parent_id: Option<u64>,
+
     /// Print the request without sending it
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
@@ -69,7 +73,12 @@ pub(crate) struct UpdateArgs {
     #[arg(long = "order", value_parser = parse_i64_arg)]
     pub(crate) order: Option<i64>,
 
-    /// Print supplied fields without sending; omitted fields keep current values (no network)
+    /// Parent category id (`0` clears to top-level). Validated against the blog list before write.
+    #[arg(long = "parent-id", value_parser = parse_parent_id_arg)]
+    pub(crate) parent_id: Option<u64>,
+
+    /// Print supplied fields without sending; omitted fields keep current values
+    /// (no network unless `--parent-id` needs validation)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }
@@ -106,11 +115,18 @@ fn parse_i64_arg(raw: &str) -> Result<i64, String> {
         .map_err(|_err| format!("'{raw}' is not an integer"))
 }
 
+/// Parent ids may be `0` (top-level / clear).
+fn parse_parent_id_arg(raw: &str) -> Result<u64, String> {
+    raw.parse::<u64>()
+        .map_err(|_err| format!("'{raw}' is not a valid parent id"))
+}
+
 impl UpdateArgs {
     pub(crate) const fn has_change(&self) -> bool {
         self.title.is_some()
             || self.description.is_some()
             || self.visible.is_some()
             || self.order.is_some()
+            || self.parent_id.is_some()
     }
 }

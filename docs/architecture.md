@@ -177,11 +177,13 @@ lives in `auth/`, users still run `cnblogs user …`.
 - `category list` is `GET /v2/blog-category-types/1/categories` (`--site` is
   `GET /category/site`). Blog list JSON always includes `parent_id` (`null`
   for top-level; nested `children` from the API are flattened). Human list
-  indents the hierarchy. `category create` is `POST /category/blog/1`.
-  `category update` fetches the current category and `PUT /category/blog/{id}`
-  so the id is preserved. Create/update payloads do not include `parentId`
-  (write-side parent support is **UNVERIFIED** offline; vscode-cnb DTOs omit
-  it). `category delete` is `DELETE /category/blog/{id}`.
+  indents the hierarchy. `category create` is `POST /category/blog/1`
+  (`--parent-id` optional). `category update` fetches the current category and
+  `PUT /category/blog/{id}` so the id is preserved; `--parent-id` adds
+  `parentId` (`0` clears to top-level). Parent choices are validated against
+  the blog list before write (unknown / self / descendant → usage). Live
+  server acceptance of `parentId` remains **UNVERIFIED** offline. `category
+  delete` is `DELETE /category/blog/{id}`.
   Before delete (including `--dry-run`), the CLI loads the category and
   `GET /posts/list?cid=` for `item_count` / `post_ids`. A non-empty category
   (`item_count` > 0) is refused unless `--force` is passed with `--yes`.

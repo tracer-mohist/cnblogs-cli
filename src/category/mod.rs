@@ -14,9 +14,9 @@ use self::command::{
     CategoryAction, CategoryCommand, CreateArgs, DeleteArgs, ListArgs, UpdateArgs,
 };
 use self::model::{
-    Category, CategoryCreateBody, CreateCategoryJson, DeletePreview, SiteCategory,
-    dry_run_update_body, optional_created_id, parse_category_list, parse_post_ids_page,
-    parse_site_categories,
+    Category, CategoryCreateBody, CreateCategoryJson, DeletePreview, ParentPatch, SiteCategory,
+    dry_run_update_body, optional_created_id, parent_id_from_cli, parse_category_list,
+    parse_post_ids_page, parse_site_categories, validate_parent_choice,
 };
 
 const BLOG_CATEGORIES_PATH: &str = "v2/blog-category-types/1/categories";
@@ -47,10 +47,23 @@ async fn handle_list(arg: ListArgs, ctx: &mut Context) -> Result<()> {
 }
 
 async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
+    let parent_id = match arg.parent_id {
+        Some(raw) => parent_id_from_cli(raw)?,
+        None => None,
+    };
+    let needs_parent_check = parent_id.is_some();
+    if needs_parent_check || !arg.dry_run {
+        require_openapi_token(&ctx.cache)?;
+    }
+    if needs_parent_check {
+        let categories = fetch_blog_categories(ctx).await?;
+        validate_parent_choice(&categories, None, parent_id)?;
+    }
     let body = CategoryCreateBody {
         title: arg.title.clone(),
         visible: !arg.hidden,
         description: arg.description.clone().unwrap_or_default(),
+        parent_id,
     };
     let target = urls::write_url("category/blog/1");
     if arg.dry_run {
@@ -63,13 +76,13 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
             &[],
         );
     }
-    require_openapi_token(&ctx.cache)?;
     let text = ctx.client.post(&target).json(&body).text().await?;
     let created = CreateCategoryJson {
         category_id: optional_created_id(&text),
         title: body.title,
         visible: body.visible,
         description: body.description,
+        parent_id: body.parent_id,
     };
     if ctx.json {
         ctx.terminal.write_json(&created)
@@ -88,7 +101,7 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
 async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
     if !arg.has_change() {
         return Err(Error::Usage(
-            "category update requires at least one of --title, --description, --visible, --order"
+            "category update requires at least one of --title, --description, --visible, --order, --parent-id"
                 .into(),
         ));
     }
@@ -98,14 +111,35 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
             arg.id
         ))
     })?;
+    let parent_patch = match arg.parent_id {
+        Some(raw) => match parent_id_from_cli(raw)? {
+            Some(id) => ParentPatch::Set(id),
+            None => ParentPatch::Clear,
+        },
+        None => ParentPatch::Unchanged,
+    };
     let target = urls::write_url(&format!("category/blog/{category_id}"));
+
+    // Dry-run without --parent-id stays offline. With --parent-id > 0, validate
+    // against a read-only category list before printing the plan.
     if arg.dry_run {
+        if let ParentPatch::Set(parent) = parent_patch {
+            if parent == category_id {
+                return Err(Error::Usage(format!(
+                    "category {category_id} cannot be its own parent"
+                )));
+            }
+            require_openapi_token(&ctx.cache)?;
+            let categories = fetch_blog_categories(ctx).await?;
+            validate_parent_choice(&categories, Some(category_id), Some(parent))?;
+        }
         let preview = dry_run_update_body(
             category_id,
             arg.title.as_deref(),
             arg.description.as_deref(),
             arg.visible,
             arg.order,
+            parent_patch,
         );
         return emit_dry_run_with_unchanged(
             &mut ctx.terminal,
@@ -120,12 +154,15 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
 
     require_openapi_token(&ctx.cache)?;
     let categories = fetch_blog_categories(ctx).await?;
+    if parent_patch.is_set() {
+        validate_parent_choice(&categories, Some(category_id), parent_patch.as_option())?;
+    }
     let current = categories
         .into_iter()
         .find(|cat| cat.category_id == category_id)
         .ok_or_else(|| Error::NotFound(format!("category {category_id} not found")))?;
-    let merged = merge_category(current, &arg);
-    let payload = merged.to_update_body();
+    let merged = merge_category(current, &arg, parent_patch);
+    let payload = merged.to_update_body(parent_patch.is_set());
     ctx.client.put(&target).json(&payload).status().await?;
     if ctx.json {
         ctx.terminal.write_json(&merged)
@@ -256,7 +293,7 @@ fn refuse_non_empty_without_force(preview: &DeletePreview, force: bool) -> Resul
     )))
 }
 
-fn merge_category(mut current: Category, arg: &UpdateArgs) -> Category {
+fn merge_category(mut current: Category, arg: &UpdateArgs, parent_patch: ParentPatch) -> Category {
     if let Some(title) = &arg.title {
         current.title.clone_from(title);
     }
@@ -268,6 +305,11 @@ fn merge_category(mut current: Category, arg: &UpdateArgs) -> Category {
     }
     if let Some(order) = arg.order {
         current.order = order;
+    }
+    match parent_patch {
+        ParentPatch::Unchanged => {}
+        ParentPatch::Clear => current.parent_id = None,
+        ParentPatch::Set(id) => current.parent_id = Some(id),
     }
     current
 }
