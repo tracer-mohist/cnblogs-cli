@@ -199,15 +199,61 @@ fn write_blog_list(ctx: &mut Context, categories: &[Category]) -> Result<()> {
         ctx.terminal.writeln("(no categories)")?;
         return Ok(());
     }
-    for cat in categories {
-        let mut line = format!("{} ({})", cat.title, cat.category_id);
-        if !cat.description.is_empty() && cat.description != cat.title {
-            line = format!("{line} - {}", cat.description);
-        }
-        if !cat.visible {
-            line.push_str(" [hidden]");
-        }
-        ctx.terminal.writeln(line)?;
+    let roots = blog_list_roots(categories);
+    for cat in roots {
+        write_blog_human(ctx, categories, cat, 0)?;
+    }
+    Ok(())
+}
+
+/// Root rows: no parent, or a parent id that is not in this list (orphan).
+fn blog_list_roots(categories: &[Category]) -> Vec<&Category> {
+    let mut roots: Vec<&Category> = categories
+        .iter()
+        .filter(|cat| match cat.parent_id {
+            None => true,
+            Some(parent) => !categories.iter().any(|other| other.category_id == parent),
+        })
+        .collect();
+    sort_categories_by_order(&mut roots);
+    roots
+}
+
+fn children_of(categories: &[Category], parent_id: i64) -> Vec<&Category> {
+    let mut children: Vec<&Category> = categories
+        .iter()
+        .filter(|cat| cat.parent_id == Some(parent_id))
+        .collect();
+    sort_categories_by_order(&mut children);
+    children
+}
+
+fn sort_categories_by_order(categories: &mut [&Category]) {
+    categories.sort_by(|a, b| {
+        a.order
+            .cmp(&b.order)
+            .then_with(|| a.title.cmp(&b.title))
+            .then_with(|| a.category_id.cmp(&b.category_id))
+    });
+}
+
+fn write_blog_human(
+    ctx: &mut Context,
+    categories: &[Category],
+    cat: &Category,
+    depth: usize,
+) -> Result<()> {
+    let indent = "  ".repeat(depth);
+    let mut line = format!("{indent}{} ({})", cat.title, cat.category_id);
+    if !cat.description.is_empty() && cat.description != cat.title {
+        line = format!("{line} - {}", cat.description);
+    }
+    if !cat.visible {
+        line.push_str(" [hidden]");
+    }
+    ctx.terminal.writeln(line)?;
+    for child in children_of(categories, cat.category_id) {
+        write_blog_human(ctx, categories, child, depth.saturating_add(1))?;
     }
     Ok(())
 }

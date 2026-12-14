@@ -172,9 +172,13 @@ lives in `auth/`, users still run `cnblogs user …`.
   public show, or OpenAPI body after `--full`); otherwise the original
   `api` (with `status: 500`) or `decode` error is kept.
 - `category list` is `GET /v2/blog-category-types/1/categories` (`--site` is
-  `GET /category/site`). `category create` is `POST /category/blog/1`.
+  `GET /category/site`). Blog list JSON always includes `parent_id` (`null`
+  for top-level; nested `children` from the API are flattened). Human list
+  indents the hierarchy. `category create` is `POST /category/blog/1`.
   `category update` fetches the current category and `PUT /category/blog/{id}`
-  so the id is preserved. `category delete` is `DELETE /category/blog/{id}`.
+  so the id is preserved. Create/update payloads do not include `parentId`
+  (write-side parent support is **UNVERIFIED** offline; vscode-cnb DTOs omit
+  it). `category delete` is `DELETE /category/blog/{id}`.
 - `tag list` is `GET /tags/list` (id, name, use counts). There is no write-API
   command to rename, merge, or delete a tag across the blog; the supported
   write surface (same as `cnblogs/vscode-cnb`) only lists tags. Change tags by
