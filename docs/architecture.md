@@ -152,13 +152,14 @@ lives in `auth/`, users still run `cnblogs user …`.
   request to an empty `items` page at the requested `--page-index`.
   `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown plus
   `myConfig`). Default `post show` and `--comments` stay on OpenAPI.
-  Missing or inaccessible posts: `post show` and `post show --full` both
-  report `Error::NotFound` (`post {id} not found`, exit 4). OpenAPI
-  `GET /api/blogposts/{id}/body` may return HTTP 200 with an empty body or
-  JSON `null`, or HTTP 400 / 500 for a missing or rejected id; write
-  `GET /posts/{id}` may return HTTP 404, HTTP 400 / 500, an empty / `null`
-  body, or a non-JSON body for rejected ids. Those cases map to not found,
-  not `Error::Api` or `Error::Decode`. Other HTTP statuses stay `Error::Api`.
+  Post ids are `1..=2147483647` (`i32::MAX`); larger values are usage
+  (exit 2) before any network call. Missing posts: HTTP 404, HTTP 400 for
+  the id, and HTTP 200 with an empty body or JSON `null` map to
+  `Error::NotFound` (`post {id} not found`, exit 4) on both show modes.
+  HTTP 500 or a non-JSON body maps to not found only when the other show
+  endpoint confirms absence (write `GET /posts/{id}` after public show, or
+  OpenAPI body after `--full`); otherwise the original `api` (with
+  `status: 500`) or `decode` error is kept.
 - `category list` is `GET /v2/blog-category-types/1/categories` (`--site` is
   `GET /category/site`). `category create` is `POST /category/blog/1`.
   `category update` fetches the current category and `PUT /category/blog/{id}`

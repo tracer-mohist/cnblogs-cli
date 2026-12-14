@@ -1148,20 +1148,45 @@ async fn post_show_empty_body_is_not_found() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn post_show_missing_post_is_not_found_both_modes() {
-    // Public OpenAPI often returns 500 for a missing post; write API returns 404.
-    let openapi = LoopbackServer::start(router(|req| {
-        assert!(
-            req.path.ends_with("/blogposts/18314235/body"),
-            "path={}",
-            req.path
-        );
-        MockResponse::json(500, r#"{"message":"Internal Server Error"}"#)
+async fn post_show_500_stays_api_when_peer_says_present() {
+    // Public OpenAPI 500 for an existing post must not become not_found.
+    let server = LoopbackServer::start(router(|req| {
+        if req.path.ends_with("/blogposts/42/body") {
+            return MockResponse::json(500, r#"{"message":"Internal Server Error"}"#);
+        }
+        if req.path == "/write/posts/42" {
+            return MockResponse::json(200, blog_post_json("Still here", "# Body", false));
+        }
+        MockResponse::json(500, r#"{"message":"unexpected path"}"#)
+    }))
+    .await;
+    let out = CliCommand::new(&["--json", "post", "show", "42"])
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_eq!(out.status, Some(5), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr_json()["error"]["code"], "api");
+    assert_eq!(out.stderr_json()["error"]["status"], 500);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_show_500_is_not_found_when_peer_confirms_absent() {
+    let server = LoopbackServer::start(router(|req| {
+        if req.path.ends_with("/blogposts/18314235/body") {
+            return MockResponse::json(500, r#"{"message":"Internal Server Error"}"#);
+        }
+        if req.path == "/write/posts/18314235" {
+            return MockResponse::json(404, r#"{"message":"Not Found"}"#);
+        }
+        MockResponse::json(500, r#"{"message":"unexpected path"}"#)
     }))
     .await;
     let public = CliCommand::new(&["--json", "post", "show", "18314235"])
-        .openapi_base(&openapi.openapi_base)
-        .openapi_only()
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
         .run()
         .await;
     assert_eq!(public.status, Some(4), "stderr={}", public.stderr);
@@ -1171,66 +1196,72 @@ async fn post_show_missing_post_is_not_found_both_modes() {
         public.stderr_json()["error"]["message"],
         "post 18314235 not found"
     );
-    openapi.shutdown().await;
 
-    let write = LoopbackServer::start(router(|req| {
-        assert_eq!(req.path, "/write/posts/18314235");
-        MockResponse::json(404, r#"{"message":"Not Found"}"#)
-    }))
-    .await;
     let full = CliCommand::new(&["--json", "post", "show", "18314235", "--full"])
-        .write_api_base(&write.write_api_base)
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
         .run()
         .await;
     assert_eq!(full.status, Some(4), "stderr={}", full.stderr);
     assert_eq!(full.stdout, "");
     assert_eq!(full.stderr_json()["error"]["code"], "not_found");
-    write.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn post_show_rejected_id_is_not_found_both_modes() {
-    // Rejected ids: OpenAPI 400; write API may return a non-JSON 200 body.
-    let openapi = LoopbackServer::start(router(|req| {
-        assert!(
-            req.path.ends_with("/blogposts/99999999999/body"),
-            "path={}",
-            req.path
-        );
-        MockResponse::json(400, r#"{"message":"Bad Request"}"#)
+async fn post_show_oversized_id_is_usage() {
+    let out = CliCommand::new(&["--json", "post", "show", "99999999999"])
+        .no_credentials()
+        .run()
+        .await;
+    assert_eq!(out.status, Some(2), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr_json()["error"]["code"], "usage");
+    assert!(
+        out.stderr_json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exceeds the maximum supported value"),
+        "message={}",
+        out.stderr_json()["error"]["message"]
+    );
+
+    let full = CliCommand::new(&["--json", "post", "show", "99999999999", "--full"])
+        .no_credentials()
+        .run()
+        .await;
+    assert_eq!(full.status, Some(2), "stderr={}", full.stderr);
+    assert_eq!(full.stderr_json()["error"]["code"], "usage");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_show_http_400_is_not_found() {
+    let server = LoopbackServer::start(router(|req| {
+        if req.path.ends_with("/blogposts/99/body") {
+            return MockResponse::json(400, r#"{"message":"Bad Request"}"#);
+        }
+        if req.path == "/write/posts/99" {
+            return MockResponse::json(400, r#"{"message":"Bad Request"}"#);
+        }
+        MockResponse::json(500, r#"{"message":"unexpected path"}"#)
     }))
     .await;
-    let public = CliCommand::new(&["--json", "post", "show", "99999999999"])
-        .openapi_base(&openapi.openapi_base)
-        .openapi_only()
+    let public = CliCommand::new(&["--json", "post", "show", "99"])
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
         .run()
         .await;
     assert_eq!(public.status, Some(4), "stderr={}", public.stderr);
-    assert_eq!(public.stdout, "");
     assert_eq!(public.stderr_json()["error"]["code"], "not_found");
-    assert_eq!(
-        public.stderr_json()["error"]["message"],
-        "post 99999999999 not found"
-    );
-    openapi.shutdown().await;
 
-    let write = LoopbackServer::start(router(|req| {
-        assert_eq!(req.path, "/write/posts/99999999999");
-        MockResponse::text(200, "")
-    }))
-    .await;
-    let full = CliCommand::new(&["--json", "post", "show", "99999999999", "--full"])
-        .write_api_base(&write.write_api_base)
+    let full = CliCommand::new(&["--json", "post", "show", "99", "--full"])
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
         .run()
         .await;
     assert_eq!(full.status, Some(4), "stderr={}", full.stderr);
-    assert_eq!(full.stdout, "");
     assert_eq!(full.stderr_json()["error"]["code"], "not_found");
-    assert_eq!(
-        full.stderr_json()["error"]["message"],
-        "post 99999999999 not found"
-    );
-    write.shutdown().await;
+    server.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1278,13 +1309,42 @@ async fn post_show_existing_post_both_modes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn post_show_full_non_json_body_is_not_found() {
+async fn post_show_full_non_json_stays_decode_when_peer_present() {
     let server = LoopbackServer::start(router(|req| {
-        assert_eq!(req.path, "/write/posts/7");
-        MockResponse::text(200, "undefined")
+        if req.path == "/write/posts/7" {
+            return MockResponse::text(200, "undefined");
+        }
+        if req.path.ends_with("/blogposts/7/body") {
+            return MockResponse::json(200, r#""<p>Hi</p>""#);
+        }
+        MockResponse::json(500, r#"{"message":"unexpected path"}"#)
     }))
     .await;
     let out = CliCommand::new(&["--json", "post", "show", "7", "--full"])
+        .openapi_base(&server.openapi_base)
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_eq!(out.status, Some(7), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr_json()["error"]["code"], "decode");
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_show_full_non_json_is_not_found_when_peer_absent() {
+    let server = LoopbackServer::start(router(|req| {
+        if req.path == "/write/posts/7" {
+            return MockResponse::text(200, "undefined");
+        }
+        if req.path.ends_with("/blogposts/7/body") {
+            return MockResponse::text(200, "");
+        }
+        MockResponse::json(500, r#"{"message":"unexpected path"}"#)
+    }))
+    .await;
+    let out = CliCommand::new(&["--json", "post", "show", "7", "--full"])
+        .openapi_base(&server.openapi_base)
         .write_api_base(&server.write_api_base)
         .run()
         .await;

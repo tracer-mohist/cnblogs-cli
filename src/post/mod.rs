@@ -292,7 +292,14 @@ async fn handle_show(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
         return handle_show_full(arg, ctx).await;
     }
 
-    let html = api::show_post_body(&ctx.client, arg.id).await?;
+    let html = match api::show_post_body(&ctx.client, arg.id).await {
+        Ok(html) => html,
+        Err(err) => {
+            return Err(
+                finalize_ambiguous_show_err(&ctx.client, arg.id, err, ConfirmVia::Write).await,
+            );
+        }
+    };
     let md = crate::shared::html_md::html_to_markdown(&html)?;
     if ctx.json {
         return ctx.terminal.write_json(&PostShowJson {
@@ -319,12 +326,65 @@ async fn handle_show_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
 
 async fn handle_show_full(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     require_openapi_token(&ctx.cache)?;
-    let text = api::show_post_full_text(&ctx.client, arg.id).await?;
-    let post = parse_post_full(&text, arg.id)?;
+    let text = match api::show_post_full_text(&ctx.client, arg.id).await {
+        Ok(text) => text,
+        Err(err) => {
+            return Err(
+                finalize_ambiguous_show_err(&ctx.client, arg.id, err, ConfirmVia::OpenApi).await,
+            );
+        }
+    };
+    let post = match parse_post_full(&text, arg.id) {
+        Ok(post) => post,
+        Err(err) => {
+            return Err(
+                finalize_ambiguous_show_err(&ctx.client, arg.id, err, ConfirmVia::OpenApi).await,
+            );
+        }
+    };
     if ctx.json {
         return ctx.terminal.write_json(&post);
     }
     ctx.terminal.write(post.into_human())
+}
+
+/// Peer endpoint used to confirm a post is missing when one show path is ambiguous.
+enum ConfirmVia {
+    /// Confirm via write `GET /posts/{id}` after a public `OpenAPI` show failure.
+    Write,
+    /// Confirm via `OpenAPI` body after a write `--full` show failure.
+    OpenApi,
+}
+
+fn is_ambiguous_show_err(err: &Error) -> bool {
+    matches!(
+        err,
+        Error::Api {
+            status: Some(500),
+            ..
+        } | Error::Decode(_)
+    )
+}
+
+/// Map HTTP 500 / decode to not found only when the other show endpoint confirms absence.
+async fn finalize_ambiguous_show_err(
+    client: &crate::shared::http::ApiClient,
+    id: u64,
+    err: Error,
+    via: ConfirmVia,
+) -> Error {
+    if !is_ambiguous_show_err(&err) {
+        return err;
+    }
+    let confirmed = match via {
+        ConfirmVia::Write => api::confirm_absent_via_write(client, id).await,
+        ConfirmVia::OpenApi => api::confirm_absent_via_openapi(client, id).await,
+    };
+    if confirmed {
+        Error::NotFound(format!("post {id} not found"))
+    } else {
+        err
+    }
 }
 
 async fn resolve_category_ids(ctx: &Context, patch: &PostPatch) -> Result<Vec<i64>> {
@@ -352,14 +412,14 @@ async fn resolve_category_ids(ctx: &Context, patch: &PostPatch) -> Result<Vec<i6
     Ok(ids)
 }
 
-/// Parse write-API `GET /posts/{id}` JSON. Empty, null, or non-JSON bodies mean
-/// the post is not available (rejected or missing ids), not a decode error.
+/// Parse write-API `GET /posts/{id}` JSON. Empty or `null` means not found.
+/// Non-JSON bodies stay `Error::Decode` until absence is confirmed elsewhere.
 fn write_post_show_value(text: &str, id: u64) -> Result<Value> {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed == "null" {
         return Err(Error::NotFound(format!("post {id} not found")));
     }
-    serde_json::from_str(trimmed).map_err(|_err| Error::NotFound(format!("post {id} not found")))
+    serde_json::from_str(trimmed).map_err(|err| Error::Decode(err.to_string()))
 }
 
 fn blog_post_object(text: &str, id: u64) -> Result<Map<String, Value>> {
@@ -633,8 +693,8 @@ mod tests {
     }
 
     #[test]
-    fn write_show_empty_null_or_non_json_is_not_found() {
-        for body in ["", "  ", "null", "not-json", "<html>", "undefined"] {
+    fn write_show_empty_or_null_is_not_found() {
+        for body in ["", "  ", "null"] {
             let err = write_post_show_value(body, 18_314_235).unwrap_err();
             match err {
                 Error::NotFound(message) => {
@@ -646,8 +706,33 @@ mod tests {
     }
 
     #[test]
+    fn write_show_non_json_is_decode() {
+        for body in ["not-json", "<html>", "undefined"] {
+            let err = write_post_show_value(body, 7).unwrap_err();
+            assert!(
+                matches!(err, Error::Decode(_)),
+                "expected Decode for {body:?}, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
     fn write_show_object_parses() {
         let value = write_post_show_value(r#"{"blogPost":{"id":1}}"#, 1).unwrap();
         assert!(value.get("blogPost").is_some());
+    }
+
+    #[test]
+    fn ambiguous_errors_are_500_and_decode() {
+        assert!(is_ambiguous_show_err(&Error::Api {
+            message: "x".into(),
+            status: Some(500),
+        }));
+        assert!(is_ambiguous_show_err(&Error::Decode("x".into())));
+        assert!(!is_ambiguous_show_err(&Error::Api {
+            message: "x".into(),
+            status: Some(502),
+        }));
+        assert!(!is_ambiguous_show_err(&Error::NotFound("x".into())));
     }
 }

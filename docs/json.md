@@ -171,12 +171,23 @@ to page 1), the CLI returns an empty `items` array with the requested
 `post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`.
 `post show --comments` lists comments via OpenAPI (same shape as
 `post comment list`). Default `post show` reads `GET /api/blogposts/{id}/body`.
-A missing, inaccessible, or rejected post id is always exit `4` for both
-modes: stdout empty, stderr
-`{"error":{"code":"not_found","message":"post {id} not found"}}`.
-That includes OpenAPI HTTP 200 empty/`null`, OpenAPI HTTP 400/500, write-API
-HTTP 404 or 400/500, and write-API empty/`null`/non-JSON bodies. Other API
-failures keep `code` `api` with optional `status`.
+
+Post ids must be `1..=2147483647` (`i32::MAX`). Larger values (for example
+`99999999999`) are usage exit `2` with no network call:
+`{"error":{"code":"usage","message":"post id … exceeds the maximum supported value (2147483647)"}}`.
+
+Missing / inaccessible posts (exit `4`, stdout empty, stderr
+`{"error":{"code":"not_found","message":"post {id} not found"}}`):
+
+- HTTP 404, or HTTP 400 for the post id
+- HTTP 200 with an empty body or JSON `null`
+
+Ambiguous failures stay honest unless the other show endpoint confirms absence:
+
+- HTTP 500 → `api` with `status: 500`, unless the peer endpoint reports the
+  post missing (then `not_found`)
+- Non-JSON body on `--full` → `decode`, unless the OpenAPI body path confirms
+  absence (then `not_found`)
 
 `post comment *` uses OpenAPI. List returns a **JSON array** (not a `Page`
 object) because the comments endpoint has no `total_count`. Create may return
