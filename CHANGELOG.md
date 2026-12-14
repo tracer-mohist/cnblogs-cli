@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v2.0.0...v3.0.0) - 2026-12-14
+
+### Added
+
+- add read-only skill agent self-discovery guide ([#39](https://github.com/tracer-mohist/cnblogs-cli/pull/39))
+
+### Fixed
+
+- [**breaking**] safer token handling for login and token display ([#56](https://github.com/tracer-mohist/cnblogs-cli/pull/56))
+- non-empty English clap help for every command ([#43](https://github.com/tracer-mohist/cnblogs-cli/pull/43)) ([#54](https://github.com/tracer-mohist/cnblogs-cli/pull/54))
+- remove crate-wide allow(dead_code) and dead URL constants ([#51](https://github.com/tracer-mohist/cnblogs-cli/pull/51))
+
+### Other
+
+- English/ASCII runtime strings, comments, and metadata ([#53](https://github.com/tracer-mohist/cnblogs-cli/pull/53))
+
 ### Changed
 
 - [**breaking**] `user login` no longer accepts a token on argv. Provide the
