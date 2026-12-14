@@ -248,7 +248,7 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "tag list",
-        summary: "List tags on the write API",
+        summary: "List tags (read-only; change tags via post update --tag)",
         mutating: false,
         dry_run: false,
         needs_yes: false,
@@ -321,9 +321,14 @@ const DECISIONS: &[DecisionEntry] = &[
         notes: "write API GET /posts/{id}",
     },
     DecisionEntry {
-        goal: "manage categories or tags",
-        use_command: "category ... | tag list",
-        notes: "write API",
+        goal: "manage categories",
+        use_command: "category list | create | update | delete",
+        notes: "write API; deletes need --yes",
+    },
+    DecisionEntry {
+        goal: "list or rename tags",
+        use_command: "tag list | post update <id> --tag ...",
+        notes: "no blog-wide tag CRUD; any --tag replaces the full set; --dry-run first",
     },
     DecisionEntry {
         goal: "upload an image",

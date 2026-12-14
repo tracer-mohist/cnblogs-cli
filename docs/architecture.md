@@ -38,7 +38,7 @@ src/
 │   ├── api.rs
 │   └── model.rs
 ├── category/                   # write API category CRUD
-├── tag/                        # write API tag list
+├── tag/                        # write API tag list (read-only; posts own tags)
 ├── image/                      # write API multipart image upload
 ├── ing/
 ├── post/
@@ -159,7 +159,15 @@ lives in `auth/`, users still run `cnblogs user …`.
   `GET /category/site`). `category create` is `POST /category/blog/1`.
   `category update` fetches the current category and `PUT /category/blog/{id}`
   so the id is preserved. `category delete` is `DELETE /category/blog/{id}`.
-- `tag list` is `GET /tags/list` (id, name, use counts).
+- `tag list` is `GET /tags/list` (id, name, use counts). There is no write-API
+  command to rename, merge, or delete a tag across the blog; the supported
+  write surface (same as `cnblogs/vscode-cnb`) only lists tags. Change tags by
+  updating each post: `post create` / `post update` send a `tags` string array.
+  On update, any `--tag` replaces the **full** tag set (repeat `--tag` for each
+  kept name); omit `--tag` to leave tags unchanged. Prefer `--dry-run` first.
+  After those posts are updated, `tag list` and `post show --full` reflect the
+  new names. To find posts that use a tag today, list posts then inspect each
+  with `post show <id> --full` (write-API list items do not include tags).
 - `image upload` is `POST /posts/body/images` multipart field `image`,
   per-request timeout **120s**, client-side max **10 MiB**, MIME from
   extension (`png`/`jpg`/`jpeg`/`gif`/`webp`/`svg`). Dry-run reports file name,

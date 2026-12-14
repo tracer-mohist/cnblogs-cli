@@ -289,6 +289,10 @@ Delete is `DELETE /category/blog/{id}`. `--dry-run` is checked before `--yes`.
 
 ## `tag`
 
+`tag` is read-only (`list` only). Rename, merge, or drop a tag by updating each
+post's `tags` array with `post update <id> --tag ...` (any `--tag` replaces the
+full set). See [architecture.md](architecture.md).
+
 | Command | Success shape |
 |---------|----------------|
 | `tag list` | Array of `{id,name,use_count,private_use_count,create_time?,is_preset,order?}` |
