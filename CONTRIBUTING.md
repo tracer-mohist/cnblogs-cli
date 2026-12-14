@@ -44,19 +44,29 @@ Three levels of responsibility stay distinct. Do not conflate them.
 Operational rules:
 
 - One Issue does **not** require exactly one PR; one PR does **not** require exactly one commit.
-- Link Issues from PRs for context. Use `Closes` / `Fixes` only when that PR fully meets the Issue’s acceptance criteria.
+- Link Issues from PRs for context.
 - Issue type (**Feature** / **Bug** / **Maintenance**) classifies the proposition. It is **not** a SemVer signal.
+
+## Contribution norms
+
+Humans and agents follow these norms:
+
+- Use [mise](https://mise.jdx.dev), not `make`. `mise run check` is the single local and CI verification entry.
+- Do not use `git commit --no-verify` or otherwise skip hooks or weaken the check gate.
+- Agents must not merge their own pull requests.
+- Use `Closes` / `Fixes` only when the pull request meets every acceptance criterion of the linked Issue.
+- Repository docs describe the current state only.
 
 ## Development setup
 
-Tooling and the single check entry are documented in [docs/development.md](docs/development.md).
+Tooling is documented in [docs/development.md](docs/development.md).
 
 ```sh
 mise install --locked
 mise run check
 ```
 
-Do not skip the gate or weaken CI to go green. Fix source or tests instead.
+Fix source or tests instead of skipping the gate.
 
 ## Issues
 
@@ -80,7 +90,7 @@ release-plz reads. Put breaking changes in the title with `!` (for example
 2. Keep a coherent, independently reviewable scope; large work may be several PRs.
 3. Run `mise run check` before opening the PR.
 4. Fill out [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md).
-5. Link related Issues; close an Issue only when its acceptance criteria are met.
+5. Link related Issues (see Contribution norms for when to use `Closes` / `Fixes`).
 
 ## Commit messages (Conventional Commits)
 
