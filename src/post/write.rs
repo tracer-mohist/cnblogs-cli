@@ -29,6 +29,9 @@ pub(crate) struct PostPatch {
     pub(crate) categories_set: bool,
     pub(crate) tags: Vec<String>,
     pub(crate) tags_set: bool,
+    /// Post summary (`description` on the write API). Empty string clears it.
+    pub(crate) description: Option<String>,
+    pub(crate) description_set: bool,
     pub(crate) publish: PublishDecision,
 }
 
@@ -105,11 +108,20 @@ pub(crate) fn prepare_metadata_only(flags: &MarkdownWriteFlags) -> Result<PostPa
     } else {
         (flags.tag.clone(), true)
     };
+    let (description, description_set) = match &flags.description {
+        Some(value) => (Some(value.clone()), true),
+        None => (None, false),
+    };
     let publish = resolve_publish_decision(flags.draft, flags.publish, None);
     let title = flags.title.clone().filter(|value| !value.trim().is_empty());
-    if title.is_none() && !categories_set && !tags_set && publish == PublishDecision::KeepExisting {
+    if title.is_none()
+        && !categories_set
+        && !tags_set
+        && !description_set
+        && publish == PublishDecision::KeepExisting
+    {
         return Err(Error::Usage(
-            "post update requires a Markdown file or at least one of --title, --category, --category-id, --tag, --publish, --draft".into(),
+            "post update requires a Markdown file or at least one of --title, --category, --category-id, --tag, --description, --publish, --draft".into(),
         ));
     }
     Ok(PostPatch {
@@ -120,6 +132,8 @@ pub(crate) fn prepare_metadata_only(flags: &MarkdownWriteFlags) -> Result<PostPa
         categories_set,
         tags,
         tags_set,
+        description,
+        description_set,
         publish,
     })
 }
@@ -141,6 +155,13 @@ fn prepare_from_source(source: &str, flags: &MarkdownWriteFlags) -> Result<PostP
     } else {
         (flags.tag.clone(), true)
     };
+    let (description, description_set) = if let Some(value) = &flags.description {
+        (Some(value.clone()), true)
+    } else if let Some(value) = fm.description {
+        (Some(value), true)
+    } else {
+        (None, false)
+    };
     Ok(PostPatch {
         title,
         body: Some(body),
@@ -149,6 +170,8 @@ fn prepare_from_source(source: &str, flags: &MarkdownWriteFlags) -> Result<PostP
         categories_set,
         tags,
         tags_set,
+        description,
+        description_set,
         publish: resolve_publish_decision(flags.draft, flags.publish, fm.draft),
     })
 }
@@ -209,7 +232,11 @@ pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Valu
         "categoryIds": category_ids,
         "changeCreatedTime": false,
         "changePostType": false,
-        "description": "",
+        "description": if patch.description_set {
+            patch.description.clone().unwrap_or_default()
+        } else {
+            String::new()
+        },
         "displayOnHomePage": true,
         "entryName": "",
         "featuredImage": "",
@@ -304,6 +331,14 @@ fn dry_run_update_skeleton(post_id: i64, patch: &PostPatch, ids: &[i64]) -> DryR
     } else {
         unchanged_fields.push("tags");
     }
+    if patch.description_set {
+        map.insert(
+            "description".into(),
+            Value::String(patch.description.clone().unwrap_or_default()),
+        );
+    } else {
+        unchanged_fields.push("description");
+    }
     DryRunWriteBody {
         body: Value::Object(map),
         unchanged_fields,
@@ -332,6 +367,12 @@ pub(crate) fn apply_patch(
     }
     if patch.tags_set {
         post.insert("tags".into(), json!(patch.tags));
+    }
+    if patch.description_set {
+        post.insert(
+            "description".into(),
+            Value::String(patch.description.clone().unwrap_or_default()),
+        );
     }
     if let PublishDecision::Set(publish) = patch.publish {
         post.insert("isDraft".into(), Value::Bool(!publish));
@@ -385,11 +426,24 @@ mod tests {
         draft: bool,
         publish: bool,
     ) -> MarkdownWriteFlags {
+        flags_with_description(title, category, category_id, tag, None, draft, publish)
+    }
+
+    fn flags_with_description(
+        title: Option<&str>,
+        category: &[&str],
+        category_id: &[u64],
+        tag: &[&str],
+        description: Option<&str>,
+        draft: bool,
+        publish: bool,
+    ) -> MarkdownWriteFlags {
         MarkdownWriteFlags {
             title: title.map(str::to_owned),
             category: category.iter().map(|s| (*s).to_owned()).collect(),
             category_id: category_id.to_vec(),
             tag: tag.iter().map(|s| (*s).to_owned()).collect(),
+            description: description.map(str::to_owned),
             draft,
             publish,
             dry_run: false,
@@ -445,13 +499,71 @@ mod tests {
         assert!(preview.body.get("tags").is_none());
         assert_eq!(
             preview.unchanged_fields,
-            vec!["isDraft", "categoryIds", "tags"]
+            vec!["isDraft", "categoryIds", "tags", "description"]
         );
         assert!(
             !serde_json::to_string(&preview.body)
                 .unwrap()
                 .contains(":\"unchanged\"")
         );
+    }
+
+    #[test]
+    fn create_and_update_send_description() {
+        let patch = prepare_post_for_create(
+            "---\ntitle: T\ndescription: from-fm\n---\nbody\n",
+            &flags_with_description(None, &[], &[], &[], Some("from-flag"), false, false),
+        )
+        .unwrap();
+        assert!(patch.description_set);
+        assert_eq!(patch.description.as_deref(), Some("from-flag"));
+        let created = build_create_body(&patch, &[]);
+        assert_eq!(created["description"], "from-flag");
+
+        let update = prepare_metadata_only(&flags_with_description(
+            None,
+            &[],
+            &[],
+            &[],
+            Some("new summary"),
+            false,
+            false,
+        ))
+        .unwrap();
+        let preview = dry_run_write_body(9, &update).unwrap();
+        assert_eq!(preview.body["description"], "new summary");
+        assert!(!preview.unchanged_fields.contains(&"description"));
+
+        let mut post = serde_json::json!({
+            "id": 1,
+            "title": "Old",
+            "postBody": "keep-me",
+            "description": "old summary",
+            "isDraft": true
+        });
+        apply_patch(post.as_object_mut().unwrap(), 1, &update, None).unwrap();
+        assert_eq!(post["description"], "new summary");
+        assert_eq!(post["postBody"], "keep-me");
+    }
+
+    #[test]
+    fn omitted_description_stays_unchanged_on_update() {
+        let patch =
+            prepare_metadata_only(&flags(Some("Only title"), &[], &[], &[], false, false)).unwrap();
+        assert!(!patch.description_set);
+        let preview = dry_run_write_body(3, &patch).unwrap();
+        assert!(preview.body.get("description").is_none());
+        assert!(preview.unchanged_fields.contains(&"description"));
+
+        let mut post = serde_json::json!({
+            "id": 3,
+            "title": "Old",
+            "description": "keep summary",
+            "postBody": "body"
+        });
+        apply_patch(post.as_object_mut().unwrap(), 3, &patch, None).unwrap();
+        assert_eq!(post["description"], "keep summary");
+        assert_eq!(post["title"], "Only title");
     }
 
     #[test]

@@ -137,29 +137,37 @@ lives in `auth/`, users still run `cnblogs user …`.
 - `post create` / `update` / `delete` use `POST /posts` and `DELETE /posts/{id}`
   on the write API. Create sends `id: -1`, `isMarkdown: true`, `postType: 1`,
   `isDraft: !publish`. Markdown files may start with a **YAML subset** front
-  matter (`---` … `---`): only `title`, `categories`, `tags`, `draft`. CLI
-  `--title` / `--category` / `--category-id` / `--tag` / `--draft`|`--publish`
-  override front matter. **Create** defaults to draft unless `--publish` (or
-  `draft: false` in front matter). **Update** `GET /posts/{id}` first so omitted
-  fields stay (body when only metadata changes; publish status when neither
-  flag nor front matter sets it), then `POST /posts` with that id. Category
-  names resolve via `GET /v2/blog-category-types/1/categories`. Dry-run skips
-  that lookup and shows names in `categoryNames`. Path `-` reads stdin.
+  matter (`---` … `---`): only `title`, `categories`, `tags`, `description`,
+  `draft`. CLI `--title` / `--category` / `--category-id` / `--tag` /
+  `--description` / `--draft`|`--publish` override front matter.
+  `--description` / front matter `description` map to write-API
+  `description` (explicit post summary). Public `post list` `description`
+  is that value when non-empty; otherwise the server auto summary
+  (`autoDesc`). **Create** defaults to draft unless `--publish` (or
+  `draft: false` in front matter); omitted summary is sent as `""`.
+  **Update** `GET /posts/{id}` first so omitted fields stay (body when only
+  metadata changes; publish status when neither flag nor front matter sets
+  it; summary when `--description` / front matter `description` is absent),
+  then `POST /posts` with that id. Category names resolve via
+  `GET /v2/blog-category-types/1/categories`. Dry-run skips that lookup and
+  shows names in `categoryNames`; omitted update fields (including
+  `description`) appear in `unchanged_fields`. Path `-` reads stdin.
   `post list <blog>` stays on OpenAPI. `post list` with no blog name, or
   `--include-drafts` / `--category-id` / `--search`, uses
   `GET /posts/list?t=1&p=&s=&search=&cid=`. That write endpoint wraps past
   the last page to page 1; the CLI maps an out-of-range (or mismatched)
   request to an empty `items` page at the requested `--page-index`.
-  `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown plus
-  `myConfig`). Default `post show` and `--comments` stay on OpenAPI.
-  Post ids are `1..=2147483647` (`i32::MAX`); larger values are usage
-  (exit 2) before any network call. Missing posts: HTTP 404, HTTP 400 for
-  the id, and HTTP 200 with an empty body or JSON `null` map to
-  `Error::NotFound` (`post {id} not found`, exit 4) on both show modes.
-  HTTP 500 or a non-JSON body maps to not found only when the other show
-  endpoint confirms absence (write `GET /posts/{id}` after public show, or
-  OpenAPI body after `--full`); otherwise the original `api` (with
-  `status: 500`) or `decode` error is kept.
+  `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown,
+  explicit `description`, read-only `autoDesc` as `auto_description`, plus
+  `myConfig`). Default `post show` and `--comments` stay on OpenAPI. Post
+  ids are `1..=2147483647` (`i32::MAX`);
+  larger values are usage (exit 2) before any network call. Missing posts:
+  HTTP 404, HTTP 400 for the id, and HTTP 200 with an empty body or JSON
+  `null` map to `Error::NotFound` (`post {id} not found`, exit 4) on both
+  show modes. HTTP 500 or a non-JSON body maps to not found only when the
+  other show endpoint confirms absence (write `GET /posts/{id}` after
+  public show, or OpenAPI body after `--full`); otherwise the original
+  `api` (with `status: 500`) or `decode` error is kept.
 - `category list` is `GET /v2/blog-category-types/1/categories` (`--site` is
   `GET /category/site`). `category create` is `POST /category/blog/1`.
   `category update` fetches the current category and `PUT /category/blog/{id}`

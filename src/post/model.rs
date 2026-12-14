@@ -100,6 +100,11 @@ pub(crate) struct PostFullJson {
     pub(crate) id: u64,
     pub(crate) title: String,
     pub(crate) url: String,
+    /// Explicit post summary (write-API `description`). Public `post list`
+    /// `description` uses this when non-empty; otherwise the auto summary.
+    pub(crate) description: String,
+    /// Server-generated summary (write-API `autoDesc`). Read-only.
+    pub(crate) auto_description: String,
     pub(crate) post_body: String,
     pub(crate) category_ids: Vec<i64>,
     pub(crate) tags: Vec<String>,
@@ -128,6 +133,16 @@ impl PostFullJson {
             id = self.id,
             title = self.title,
         );
+        if !self.description.is_empty() {
+            head.push_str("description: ");
+            head.push_str(&self.description);
+            head.push('\n');
+        }
+        if !self.auto_description.is_empty() {
+            head.push_str("auto_description: ");
+            head.push_str(&self.auto_description);
+            head.push('\n');
+        }
         if !self.category_ids.is_empty() {
             let ids = self
                 .category_ids

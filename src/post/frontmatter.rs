@@ -1,7 +1,7 @@
 //! Minimal YAML-subset front matter for Markdown posts.
 //!
 //! Supported between leading `---` fences only:
-//! - keys: `title`, `categories`, `tags`, `draft` (unknown keys ignored)
+//! - keys: `title`, `categories`, `tags`, `description`, `draft` (unknown keys ignored)
 //! - values: unquoted/quoted strings, `true`/`false` (for `draft`),
 //!   inline lists `[a, b]`, and block lists of `- item`
 //!
@@ -17,6 +17,8 @@ pub(crate) struct FrontMatter {
     pub(crate) title: Option<String>,
     pub(crate) categories: Vec<String>,
     pub(crate) tags: Vec<String>,
+    /// Post summary (`description` on the write API / public list).
+    pub(crate) description: Option<String>,
     pub(crate) draft: Option<bool>,
 }
 
@@ -72,6 +74,10 @@ fn parse_front_matter_block(block: &str) -> Result<FrontMatter> {
         match key {
             "title" => {
                 fm.title = Some(parse_string_value(value)?);
+            }
+            "description" => {
+                // Empty is allowed so front matter can clear the summary.
+                fm.description = Some(parse_string_value_allow_empty(value));
             }
             "draft" => {
                 fm.draft = Some(parse_bool_value(value)?);
@@ -167,19 +173,24 @@ fn split_csv(input: &str) -> Vec<String> {
 }
 
 fn parse_string_value(value: &str) -> Result<String> {
-    let v = value.trim();
-    if v.is_empty() {
+    let parsed = parse_string_value_allow_empty(value);
+    if parsed.is_empty() {
         return Err(Error::Usage(
             "front matter string value must not be empty".into(),
         ));
     }
+    Ok(parsed)
+}
+
+fn parse_string_value_allow_empty(value: &str) -> String {
+    let v = value.trim();
     if let Some(inner) = v.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-        return Ok(inner.to_owned());
+        return inner.to_owned();
     }
     if let Some(inner) = v.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')) {
-        return Ok(inner.to_owned());
+        return inner.to_owned();
     }
-    Ok(v.to_owned())
+    v.to_owned()
 }
 
 fn parse_bool_value(value: &str) -> Result<bool> {
@@ -205,14 +216,22 @@ mod tests {
 
     #[test]
     fn parses_supported_fields() {
-        let src = "---\ntitle: Hello\ncategories:\n  - rust\n  - cli\ntags: [a, b]\ndraft: true\nignored: nope\n---\n# Body\n\ncontent\n";
+        let src = "---\ntitle: Hello\ncategories:\n  - rust\n  - cli\ntags: [a, b]\ndescription: A short summary\ndraft: true\nignored: nope\n---\n# Body\n\ncontent\n";
         let (fm, body) = split_front_matter(src).unwrap();
         assert_eq!(fm.title.as_deref(), Some("Hello"));
         assert_eq!(fm.categories, vec!["rust", "cli"]);
         assert_eq!(fm.tags, vec!["a", "b"]);
+        assert_eq!(fm.description.as_deref(), Some("A short summary"));
         assert_eq!(fm.draft, Some(true));
         assert!(body.starts_with("# Body"));
         assert!(body.contains("content"));
+    }
+
+    #[test]
+    fn description_may_be_empty() {
+        let src = "---\ntitle: Hello\ndescription: \"\"\n---\nbody\n";
+        let (fm, _) = split_front_matter(src).unwrap();
+        assert_eq!(fm.description.as_deref(), Some(""));
     }
 
     #[test]
