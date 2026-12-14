@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v3.0.0...v4.0.0) - 2026-12-14
+
+### Added
+
+- [**breaking**] preview category delete posts and require --force ([#64](https://github.com/tracer-mohist/cnblogs-cli/pull/64)) ([#75](https://github.com/tracer-mohist/cnblogs-cli/pull/75))
+- always emit category parent_id and show hierarchy ([#65](https://github.com/tracer-mohist/cnblogs-cli/pull/65)) ([#74](https://github.com/tracer-mohist/cnblogs-cli/pull/74))
+- post list --with-taxonomies for category ids and tags ([#59](https://github.com/tracer-mohist/cnblogs-cli/pull/59)) ([#72](https://github.com/tracer-mohist/cnblogs-cli/pull/72))
+- read and write post summary (description) ([#60](https://github.com/tracer-mohist/cnblogs-cli/pull/60)) ([#73](https://github.com/tracer-mohist/cnblogs-cli/pull/73))
+
+### Fixed
+
+- map missing `post show` errors to not_found ([#62](https://github.com/tracer-mohist/cnblogs-cli/pull/62)) ([#67](https://github.com/tracer-mohist/cnblogs-cli/pull/67))
+- [**breaking**] list omitted update dry-run fields separately ([#63](https://github.com/tracer-mohist/cnblogs-cli/pull/63)) ([#70](https://github.com/tracer-mohist/cnblogs-cli/pull/70))
+- empty write-API post list past last page ([#58](https://github.com/tracer-mohist/cnblogs-cli/pull/58)) ([#68](https://github.com/tracer-mohist/cnblogs-cli/pull/68))
+- retry idempotent GET on transient transport errors ([#66](https://github.com/tracer-mohist/cnblogs-cli/pull/66))
+
+### Other
+
+- state tags are managed only through posts ([#61](https://github.com/tracer-mohist/cnblogs-cli/pull/61)) ([#71](https://github.com/tracer-mohist/cnblogs-cli/pull/71))
+
 ## [3.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v2.0.0...v3.0.0) - 2026-12-14
 
 ### Added
