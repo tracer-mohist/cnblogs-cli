@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v4.0.0...v4.1.0) - 2026-12-14
+
+### Added
+
+- set category parent via --parent-id on create/update ([#65](https://github.com/tracer-mohist/cnblogs-cli/pull/65)) ([#77](https://github.com/tracer-mohist/cnblogs-cli/pull/77))
+
+### Fixed
+
+- category delete uses DELETE /category/blog/1/{id} ([#78](https://github.com/tracer-mohist/cnblogs-cli/pull/78)) ([#80](https://github.com/tracer-mohist/cnblogs-cli/pull/80))
+
 ## [4.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v3.0.0...v4.0.0) - 2026-12-14
 
 ### Added
