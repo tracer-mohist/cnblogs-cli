@@ -162,6 +162,10 @@ Front matter is a YAML subset: `title`, `categories`, `tags`,
 `post list <blog>` is the public OpenAPI list. With no blog name, or with
 `--include-drafts`, `--category-id`, or `--search`, the list is
 `GET /posts/list` (`t=1`, `p`, `s`, optional `search` and `cid`).
+When `--page-index` is past the last page (or the write API reports a
+different `pageIndex` than requested, which happens when that endpoint wraps
+to page 1), the CLI returns an empty `items` array with the requested
+`page_index`, and keeps `page_size` / `total_count` from the response.
 `post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`.
 `post show --comments` lists comments via OpenAPI (same shape as
 `post comment list`). Default `post show` reads `GET /api/blogposts/{id}/body`.

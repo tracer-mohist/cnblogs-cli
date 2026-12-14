@@ -409,14 +409,15 @@ fn parse_my_config(value: &Value) -> Option<MyConfigJson> {
 
 fn parse_write_post_page(
     text: &str,
-    fallback_index: u64,
+    requested_index: u64,
     fallback_size: u64,
 ) -> Result<WritePostPage> {
     let value: Value = serde_json::from_str(text.trim())?;
-    let (items_value, page_index, page_size, total_count) = if let Some(list) = value.as_array() {
+    let (items_value, reported_index, page_size, total_count) = if let Some(list) = value.as_array()
+    {
         (
             list,
-            fallback_index,
+            requested_index,
             fallback_size,
             u64::try_from(list.len()).unwrap_or(0),
         )
@@ -430,7 +431,7 @@ fn parse_write_post_page(
             .ok_or_else(|| Error::Decode("post list missing postList".into()))?;
         let index = json_i64(obj.get("pageIndex"))
             .and_then(|n| u64::try_from(n).ok())
-            .unwrap_or(fallback_index);
+            .unwrap_or(requested_index);
         let size = json_i64(obj.get("pageSize"))
             .and_then(|n| u64::try_from(n).ok())
             .unwrap_or(fallback_size);
@@ -439,6 +440,20 @@ fn parse_write_post_page(
             .unwrap_or_else(|| u64::try_from(list.len()).unwrap_or(0));
         (list, index, size, total)
     };
+    // Write API `GET /posts/list` wraps past the last page back to page 1 and
+    // reports `pageIndex: 1`. Treat an out-of-range request (or a mismatched
+    // reported index) as an empty page at the requested index so pagination
+    // loops can stop.
+    if write_list_page_out_of_range(requested_index, page_size, total_count)
+        || reported_index != requested_index
+    {
+        return Ok(WritePostPage {
+            items: Vec::new(),
+            page_index: requested_index,
+            page_size,
+            total_count,
+        });
+    }
     let mut items = Vec::with_capacity(items_value.len());
     for item in items_value {
         if let Some(summary) = parse_write_summary(item) {
@@ -447,10 +462,22 @@ fn parse_write_post_page(
     }
     Ok(WritePostPage {
         items,
-        page_index,
+        page_index: requested_index,
         page_size,
         total_count,
     })
+}
+
+/// Last 1-based page for `total_count` / `page_size`, or `1` when empty.
+fn write_list_last_page(page_size: u64, total_count: u64) -> u64 {
+    if total_count == 0 || page_size == 0 {
+        return 1;
+    }
+    total_count.div_ceil(page_size)
+}
+
+fn write_list_page_out_of_range(page_index: u64, page_size: u64, total_count: u64) -> bool {
+    page_index == 0 || page_index > write_list_last_page(page_size, total_count)
 }
 
 fn parse_write_summary(value: &Value) -> Option<WritePostSummary> {
@@ -510,4 +537,80 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(str::to_owned)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_item(id: u64) -> String {
+        format!(
+            r#"{{"id":{id},"title":"Post {id}","url":"https://example.test/p/{id}","isDraft":false,"isPublished":true,"isMarkdown":true,"accessPermission":0,"viewCount":1,"datePublished":"2026-01-02T03:04:05"}}"#
+        )
+    }
+
+    fn wraparound_body(page_size: u64, total_count: u64, item_count: u64) -> String {
+        let items: Vec<String> = (1..=item_count).map(sample_item).collect();
+        format!(
+            r#"{{"pageIndex":1,"pageSize":{page_size},"postsCount":{total_count},"postList":[{}]}}"#,
+            items.join(",")
+        )
+    }
+
+    #[test]
+    fn write_list_past_last_page_is_empty_with_requested_index() {
+        // 106 posts / page size 100 → last page is 2; page 3 wraps to page 1.
+        let body = wraparound_body(100, 106, 100);
+        let page = parse_write_post_page(&body, 3, 100).unwrap();
+        assert!(page.items.is_empty());
+        assert_eq!(page.page_index, 3);
+        assert_eq!(page.page_size, 100);
+        assert_eq!(page.total_count, 106);
+    }
+
+    #[test]
+    fn write_list_past_last_page_small_size_is_empty() {
+        // 106 posts / page size 10 → last page is 11; page 12 wraps to page 1.
+        let body = wraparound_body(10, 106, 10);
+        let page = parse_write_post_page(&body, 12, 10).unwrap();
+        assert!(page.items.is_empty());
+        assert_eq!(page.page_index, 12);
+        assert_eq!(page.page_size, 10);
+        assert_eq!(page.total_count, 106);
+    }
+
+    #[test]
+    fn write_list_in_range_page_keeps_items_and_requested_index() {
+        let body = format!(
+            r#"{{"pageIndex":2,"pageSize":100,"postsCount":106,"postList":[{},{}]}}"#,
+            sample_item(101),
+            sample_item(102)
+        );
+        let page = parse_write_post_page(&body, 2, 100).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.items[0].id, 101);
+        assert_eq!(page.page_index, 2);
+        assert_eq!(page.page_size, 100);
+        assert_eq!(page.total_count, 106);
+    }
+
+    #[test]
+    fn write_list_reported_index_mismatch_is_empty() {
+        let body = wraparound_body(100, 106, 100);
+        let page = parse_write_post_page(&body, 2, 100).unwrap();
+        assert!(page.items.is_empty());
+        assert_eq!(page.page_index, 2);
+        assert_eq!(page.total_count, 106);
+    }
+
+    #[test]
+    fn write_list_last_page_helpers() {
+        assert_eq!(write_list_last_page(100, 106), 2);
+        assert_eq!(write_list_last_page(10, 106), 11);
+        assert_eq!(write_list_last_page(100, 0), 1);
+        assert!(write_list_page_out_of_range(3, 100, 106));
+        assert!(!write_list_page_out_of_range(2, 100, 106));
+        assert!(!write_list_page_out_of_range(1, 100, 0));
+        assert!(write_list_page_out_of_range(2, 100, 0));
+    }
 }

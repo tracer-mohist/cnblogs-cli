@@ -139,9 +139,11 @@ lives in `auth/`, users still run `cnblogs user …`.
   that lookup and shows names in `categoryNames`. Path `-` reads stdin.
   `post list <blog>` stays on OpenAPI. `post list` with no blog name, or
   `--include-drafts` / `--category-id` / `--search`, uses
-  `GET /posts/list?t=1&p=&s=&search=&cid=`. `post show --full` uses
-  `GET /posts/{id}` (`blogPost` raw Markdown plus `myConfig`). Default
-  `post show` and `--comments` stay on OpenAPI.
+  `GET /posts/list?t=1&p=&s=&search=&cid=`. That write endpoint wraps past
+  the last page to page 1; the CLI maps an out-of-range (or mismatched)
+  request to an empty `items` page at the requested `--page-index`.
+  `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown plus
+  `myConfig`). Default `post show` and `--comments` stay on OpenAPI.
   `GET /api/blogposts/{id}/body` may return HTTP 200 with an empty body or
   JSON `null` for a missing id; `post show` maps that to `Error::NotFound`
   (`post {id} not found`, exit 4), not `Error::Decode`.
@@ -203,7 +205,8 @@ Per-command examples: [json.md](json.md).
 - Pagination: keep `--page-index` / `--page-size`. When the API returns a
   total, wrap as
   `{"items":[...],"page_index":1,"page_size":20,"total_count":123}`;
-  otherwise emit a bare array.
+  otherwise emit a bare array. Write-API `post list` keeps the requested
+  `page_index` and returns `items: []` when the page is past the end.
 - Write successes: create/update → resource or minimal `{"id":...}`;
   delete → `{"id":...,"deleted":true}`. No `ok` field anywhere in the
   contract.
