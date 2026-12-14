@@ -120,6 +120,16 @@ jobs:
       tag: ${{ steps.verify.outputs.tag }}
       sha: ${{ steps.verify.outputs.sha }}
     steps:
+      # Need scripts/release before Resolve tag; the tag checkout below still
+      # selects which ref is verified/built (unchanged contract).
+      - name: Checkout release scripts
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: |
+            scripts/release
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+
       - name: Resolve tag
         id: resolve
         env:
@@ -217,6 +227,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Helper may be missing on older tags (e.g. v2.0.0); load it from the
+      # workflow revision (github.sha) while CHANGELOG.md stays from the tag.
+      - name: Checkout release scripts from workflow revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: |
+            scripts/release
+          sparse-checkout-cone-mode: true
+          path: _workflow
+          persist-credentials: false
+
       - name: Create or reuse GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,6 +248,8 @@ jobs:
 
           version="${TAG#v}"
           notes="$(mktemp)"
+          mkdir -p scripts/release
+          cp -f _workflow/scripts/release/changelog-notes.sh scripts/release/changelog-notes.sh
           bash scripts/release/changelog-notes.sh "${version}" >"${notes}"
 
           if gh release view "${TAG}" --repo "${GH_REPO}" >/dev/null 2>&1; then

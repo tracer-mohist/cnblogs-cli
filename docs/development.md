@@ -180,6 +180,13 @@ jobs use `if: ${{ !cancelled() && needs.*.result == 'success' }}` so a skipped
 `release-plz-release` ancestor does not skip them (GitHub's default
 `success()` gate would).
 
+`prepare` sparse-checks out `scripts/release` from the workflow revision before
+`Resolve tag`, then checks out the resolved tag for `verify` (build still uses
+that tag’s SHA). `create-release` reads `CHANGELOG.md` from the release commit
+but copies `changelog-notes.sh` from the workflow revision so
+`workflow_dispatch` can republish tags cut before that script existed (for
+example `v2.0.0`).
+
 Notes:
 
 - The release-plz action `version` input is the **release-plz CLI** crate
