@@ -1,5 +1,3 @@
-use std::fmt;
-
 use crate::shared::config::{Cache, CacheDir, resolve_openapi_token};
 use crate::shared::error::Result;
 use crate::shared::http::ApiClient;
@@ -31,14 +29,6 @@ impl Context {
             cache,
             path,
         })
-    }
-
-    pub(crate) const fn set_json(&mut self, json: bool) {
-        self.json = json;
-    }
-
-    pub(crate) fn print_message<T: fmt::Display>(&mut self, msg: T) -> Result<()> {
-        self.terminal.writeln(msg)
     }
 
     /// Clear the credential file. Environment variables are not modified.

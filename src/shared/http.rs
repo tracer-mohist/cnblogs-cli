@@ -24,11 +24,6 @@ pub(crate) struct ApiClient {
 }
 
 impl ApiClient {
-    /// Production client: `https_only`, 10s connect / 30s request timeouts.
-    pub(crate) fn new(token: Option<&str>) -> Result<Self> {
-        ApiClientBuilder::new().token(token).build()
-    }
-
     pub(crate) fn builder() -> ApiClientBuilder {
         ApiClientBuilder::new()
     }
@@ -89,11 +84,13 @@ impl ApiClientBuilder {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn connect_timeout(mut self, connect_timeout: Duration) -> Self {
         self.connect_timeout = connect_timeout;
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn request_timeout(mut self, request_timeout: Duration) -> Self {
         self.request_timeout = request_timeout;
         self
@@ -136,20 +133,6 @@ impl ApiRequestBuilder {
 
     pub(crate) fn json<T: Serialize + ?Sized>(mut self, json: &T) -> Self {
         self.builder = self.builder.json(json);
-        self
-    }
-
-    /// Set a request header.
-    pub(crate) fn header(mut self, name: &str, value: &str) -> Result<Self> {
-        let header_value = HeaderValue::from_str(value)
-            .map_err(|err| Error::Usage(format!("invalid header value for {name}: {err}")))?;
-        self.builder = self.builder.header(name, header_value);
-        Ok(self)
-    }
-
-    /// Set a raw request body.
-    pub(crate) fn body(mut self, body: impl Into<reqwest::Body>) -> Self {
-        self.builder = self.builder.body(body);
         self
     }
 

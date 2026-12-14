@@ -70,16 +70,6 @@ impl Cache {
         self.blog_app = blog_app.into();
         self.username = username.into();
     }
-
-    /// Whether the file's `OpenAPI` token field is empty (ignores env).
-    pub(crate) fn is_token_empty(&self) -> bool {
-        self.token.trim().is_empty()
-    }
-
-    /// Whether the file cache looks usable (`OpenAPI` token + account id).
-    pub(crate) fn is_valid(&self) -> bool {
-        !self.is_token_empty() && self.id > 0
-    }
 }
 
 /// Resolve `OpenAPI` PAT: `CNBLOGS_TOKEN` > `~/.cnblogs/token`.

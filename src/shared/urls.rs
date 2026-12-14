@@ -14,9 +14,6 @@ pub(crate) const ENV_OPENAPI_BASE_URL: &str = "CNBLOGS_OPENAPI_BASE_URL";
 /// Env override for the write API base URL (trailing slash stripped).
 pub(crate) const ENV_WRITE_API_BASE_URL: &str = "CNBLOGS_WRITE_API_BASE_URL";
 
-pub(crate) const BLOG_BACKEND: &str = "https://i.cnblogs.com/api";
-pub(crate) const OAUTH: &str = "https://oauth.cnblogs.com";
-pub(crate) const BLOG_BACKEND_POST: &str = "https://i.cnblogs.com/api/potst";
 pub(crate) const COMMENTS_PATH: &str = "comments";
 
 /// Trim and strip a trailing `/`; empty input falls back to `default`.

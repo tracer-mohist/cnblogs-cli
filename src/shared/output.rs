@@ -7,7 +7,6 @@ use std::io::IsTerminal;
 use std::io::Write;
 
 use anstream::{AutoStream, ColorChoice};
-use anstyle::{AnsiColor, Color, Style};
 
 use crate::shared::error::Result;
 
@@ -15,7 +14,6 @@ use crate::shared::error::Result;
 pub(crate) struct Terminal {
     pub(crate) stdout: AutoStream<std::io::Stdout>,
     pub(crate) stderr: AutoStream<std::io::Stderr>,
-    pub(crate) color_choice: ColorChoice,
 }
 
 impl Terminal {
@@ -29,11 +27,7 @@ impl Terminal {
         };
         let stdout = AutoStream::new(std::io::stdout(), color_choice);
         let stderr = AutoStream::new(std::io::stderr(), color_choice);
-        Self {
-            stdout,
-            stderr,
-            color_choice,
-        }
+        Self { stdout, stderr }
     }
 
     pub(crate) fn write(&mut self, msg: impl Display) -> Result<()> {
@@ -52,30 +46,10 @@ impl Terminal {
         writeln!(self.stderr, "{message}")?;
         Ok(())
     }
-
-    /// 清除当前行
-    pub(crate) fn clear_line(&mut self) -> Result<()> {
-        write!(self.stdout, "\r\x1b[K")?;
-        Ok(())
-    }
 }
 
 impl Default for Terminal {
     fn default() -> Self {
         Self::new()
     }
-}
-pub(crate) const fn blue_style() -> Style {
-    Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue)))
-}
-
-pub(crate) const fn green_style() -> Style {
-    Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)))
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Verbosity {
-    Verbose,
-    Normal,
-    Qiuet,
 }
