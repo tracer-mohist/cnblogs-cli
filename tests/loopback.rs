@@ -79,6 +79,64 @@ async fn user_status_json_sends_bearer_and_prints_profile() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_retries_transport_drop_then_succeeds() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hit_count = Arc::clone(&hits);
+    let server = LoopbackServer::start(router(move |req| {
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, "/api/users");
+        assert_pat(req);
+        if hit_count.fetch_add(1, Ordering::SeqCst) < 2 {
+            return MockResponse::drop_connection();
+        }
+        MockResponse::json(200, user_info_json())
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "user", "status"])
+        .openapi_base(&server.openapi_base)
+        .openapi_only()
+        .run()
+        .await;
+
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    assert_eq!(out.stdout_json()["display_name"], "Ada");
+    assert_eq!(
+        server.request_count(),
+        3,
+        "two dropped GETs then one success"
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn get_exhausted_transport_retries_exit_6() {
+    let server = LoopbackServer::start(router(|req| {
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, "/api/users");
+        MockResponse::drop_connection()
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "user", "status"])
+        .openapi_base(&server.openapi_base)
+        .openapi_only()
+        .run()
+        .await;
+
+    assert_eq!(out.status, Some(6), "stderr={}", out.stderr);
+    let err = &out.stderr_json()["error"];
+    assert_eq!(err["code"], "io");
+    let message = err["message"].as_str().unwrap_or("");
+    assert!(message.contains("transport error"), "message={message:?}");
+    assert!(message.contains("3 attempts"), "message={message:?}");
+    assert_eq!(server.request_count(), 3);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn legacy_cache_fields_still_load() {
     let server = LoopbackServer::start(router(|req| {
         assert_eq!(req.path, "/api/users");
