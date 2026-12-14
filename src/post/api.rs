@@ -17,8 +17,33 @@ pub(crate) async fn list_someone_post(
 
 pub(crate) async fn show_post_body(c: &ApiClient, id: u64) -> Result<String> {
     let url = format!("{}/{id}/body", urls::blog_post_prefix());
-    let text = c.get(url).text().await?;
+    let text = match c.get(url).text().await {
+        Ok(text) => text,
+        Err(err) => return Err(map_missing_post_http(id, err)),
+    };
     decode_post_body(id, &text)
+}
+
+/// Load write-API `GET /posts/{id}` text, mapping missing/rejected ids to not found.
+pub(crate) async fn show_post_full_text(c: &ApiClient, id: u64) -> Result<String> {
+    match write_get_text(c, &format!("posts/{id}")).await {
+        Ok(text) => Ok(text),
+        Err(err) => Err(map_missing_post_http(id, err)),
+    }
+}
+
+/// Cnblogs may answer a missing or rejected post id with HTTP 400 or 500 on
+/// the `OpenAPI` body path (and sometimes on write `GET /posts/{id}`) instead of
+/// 404. Those statuses mean the post is not available, not a distinct API
+/// failure for `post show`.
+fn map_missing_post_http(id: u64, err: Error) -> Error {
+    match err {
+        Error::Api {
+            status: Some(400 | 500),
+            ..
+        } => Error::NotFound(format!("post {id} not found")),
+        other => other,
+    }
 }
 
 /// `GET /api/blogposts/{id}/body` returns HTTP 200 with an empty body or JSON
@@ -167,5 +192,40 @@ mod tests {
     fn json_string_body_decodes_html() {
         let html = decode_post_body(7, r#"  "<p>Hi</p>"  "#).unwrap();
         assert_eq!(html, "<p>Hi</p>");
+    }
+
+    #[test]
+    fn http_400_and_500_map_to_not_found() {
+        for status in [400_u16, 500] {
+            let err = map_missing_post_http(
+                99,
+                Error::Api {
+                    message: "ignored".into(),
+                    status: Some(status),
+                },
+            );
+            match err {
+                Error::NotFound(message) => assert_eq!(message, "post 99 not found"),
+                other => panic!("expected NotFound for {status}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn other_api_status_is_unchanged() {
+        let err = map_missing_post_http(
+            99,
+            Error::Api {
+                message: "boom".into(),
+                status: Some(502),
+            },
+        );
+        match err {
+            Error::Api {
+                message,
+                status: Some(502),
+            } => assert_eq!(message, "boom"),
+            other => panic!("expected Api 502, got {other:?}"),
+        }
     }
 }

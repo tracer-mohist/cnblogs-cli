@@ -319,7 +319,7 @@ async fn handle_show_comments(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
 
 async fn handle_show_full(arg: ShowArgs, ctx: &mut Context) -> Result<()> {
     require_openapi_token(&ctx.cache)?;
-    let text = api::write_get_text(&ctx.client, &format!("posts/{}", arg.id)).await?;
+    let text = api::show_post_full_text(&ctx.client, arg.id).await?;
     let post = parse_post_full(&text, arg.id)?;
     if ctx.json {
         return ctx.terminal.write_json(&post);
@@ -352,12 +352,18 @@ async fn resolve_category_ids(ctx: &Context, patch: &PostPatch) -> Result<Vec<i6
     Ok(ids)
 }
 
-fn blog_post_object(text: &str, id: u64) -> Result<Map<String, Value>> {
+/// Parse write-API `GET /posts/{id}` JSON. Empty, null, or non-JSON bodies mean
+/// the post is not available (rejected or missing ids), not a decode error.
+fn write_post_show_value(text: &str, id: u64) -> Result<Value> {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed == "null" {
         return Err(Error::NotFound(format!("post {id} not found")));
     }
-    let value: Value = serde_json::from_str(trimmed)?;
+    serde_json::from_str(trimmed).map_err(|_err| Error::NotFound(format!("post {id} not found")))
+}
+
+fn blog_post_object(text: &str, id: u64) -> Result<Map<String, Value>> {
+    let value = write_post_show_value(text, id)?;
     let blog_post = value
         .get("blogPost")
         .cloned()
@@ -372,11 +378,7 @@ fn blog_post_object(text: &str, id: u64) -> Result<Map<String, Value>> {
 }
 
 fn parse_post_full(text: &str, id: u64) -> Result<PostFullJson> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed == "null" {
-        return Err(Error::NotFound(format!("post {id} not found")));
-    }
-    let value: Value = serde_json::from_str(trimmed)?;
+    let value = write_post_show_value(text, id)?;
     let blog_post = value
         .get("blogPost")
         .ok_or_else(|| Error::NotFound(format!("post {id} not found")))?;
@@ -628,5 +630,24 @@ mod tests {
         assert!(!write_list_page_out_of_range(2, 100, 106));
         assert!(!write_list_page_out_of_range(1, 100, 0));
         assert!(write_list_page_out_of_range(2, 100, 0));
+    }
+
+    #[test]
+    fn write_show_empty_null_or_non_json_is_not_found() {
+        for body in ["", "  ", "null", "not-json", "<html>", "undefined"] {
+            let err = write_post_show_value(body, 18_314_235).unwrap_err();
+            match err {
+                Error::NotFound(message) => {
+                    assert_eq!(message, "post 18314235 not found");
+                }
+                other => panic!("expected NotFound for {body:?}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn write_show_object_parses() {
+        let value = write_post_show_value(r#"{"blogPost":{"id":1}}"#, 1).unwrap();
+        assert!(value.get("blogPost").is_some());
     }
 }
