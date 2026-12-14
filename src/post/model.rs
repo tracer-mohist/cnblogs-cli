@@ -51,10 +51,18 @@ impl PostInfo {
         )
     }
 
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) fn as_markdown_header(&self) -> String {
         format!("# {title}\n", title = self.title)
     }
 
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) fn as_markdown_foot(&self) -> String {
         format!(
             "\n[阅读数：{vc}]  [评论数：{cc}]  [点赞数：{dc}]  [创建时间：{time}]",
@@ -221,12 +229,20 @@ pub(crate) struct CommentCreatedFlag {
     pub(crate) created: bool,
 }
 
+#[expect(
+    dead_code,
+    reason = "former crate-private API retained after binary-only migration"
+)]
 pub(crate) struct PostContent {
     pub(crate) info: PostInfo,
     pub(crate) content: String,
 }
 
 impl PostContent {
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) fn into_format(self) -> Result<String> {
         let body = html_to_markdown(&self.content)?;
 

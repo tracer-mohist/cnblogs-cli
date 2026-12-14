@@ -33,10 +33,18 @@ impl Context {
         })
     }
 
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) const fn set_json(&mut self, json: bool) {
         self.json = json;
     }
 
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) fn print_message<T: fmt::Display>(&mut self, msg: T) -> Result<()> {
         self.terminal.writeln(msg)
     }

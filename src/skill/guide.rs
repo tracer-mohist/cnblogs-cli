@@ -8,8 +8,10 @@ use crate::shared::urls::{
 };
 
 /// Soft ceiling for the human guide (bytes). Drift/growth beyond this fails CI.
+#[cfg(test)]
 pub(crate) const MAX_HUMAN_GUIDE_BYTES: usize = 8 * 1024;
 /// Soft ceiling for compact `--json` output (bytes).
+#[cfg(test)]
 pub(crate) const MAX_JSON_GUIDE_BYTES: usize = 12 * 1024;
 
 /// Documented environment variables (names must match shared constants).
@@ -81,6 +83,7 @@ pub(crate) const EXIT_CODES: &[ExitCodeDoc] = &[
 ];
 
 /// Visible top-level command names (excluding `help`), kept in clap order.
+#[cfg(test)]
 pub(crate) const TOP_LEVEL_COMMANDS: &[&str] = &[
     "user", "ing", "post", "category", "tag", "image", "news", "fav", "skill",
 ];

@@ -15,6 +15,10 @@ use crate::shared::error::Result;
 pub(crate) struct Terminal {
     pub(crate) stdout: AutoStream<std::io::Stdout>,
     pub(crate) stderr: AutoStream<std::io::Stderr>,
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) color_choice: ColorChoice,
 }
 
@@ -54,6 +58,10 @@ impl Terminal {
     }
 
     /// 清除当前行
+    #[expect(
+        dead_code,
+        reason = "former crate-private API retained after binary-only migration"
+    )]
     pub(crate) fn clear_line(&mut self) -> Result<()> {
         write!(self.stdout, "\r\x1b[K")?;
         Ok(())
@@ -65,14 +73,26 @@ impl Default for Terminal {
         Self::new()
     }
 }
+#[expect(
+    dead_code,
+    reason = "former crate-private API retained after binary-only migration"
+)]
 pub(crate) const fn blue_style() -> Style {
     Style::new().fg_color(Some(Color::Ansi(AnsiColor::Blue)))
 }
 
+#[expect(
+    dead_code,
+    reason = "former crate-private API retained after binary-only migration"
+)]
 pub(crate) const fn green_style() -> Style {
     Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)))
 }
 
+#[expect(
+    dead_code,
+    reason = "former crate-private API retained after binary-only migration"
+)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Verbosity {
     Verbose,
