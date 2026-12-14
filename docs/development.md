@@ -68,6 +68,9 @@ scripts/
 ├── check/
 │   └── rust-version.sh
 └── release/
+    ├── changelog-notes.sh
+    ├── resolve-plz-tag.sh
+    ├── resolve-tag.sh
     └── verify.sh
 ```
 
@@ -88,11 +91,20 @@ Conventions (every script under `scripts/`):
 - Idempotent and read-only: no workspace edits, no network, no `sudo`, no secrets.
 - Aim for about 60 lines or fewer.
 
-Verify a tag after checking it out (used by `release.yml`):
+Release helpers used by `release.yml` (tag resolution, CHANGELOG notes, verify):
 
 ```sh
 bash scripts/release/verify.sh vX.Y.Z
 # or: mise run release:verify -- vX.Y.Z
+
+bash scripts/release/resolve-tag.sh workflow_dispatch vX.Y.Z refs/heads/main main ''
+# or: mise run release:resolve-tag -- workflow_dispatch vX.Y.Z refs/heads/main main ''
+
+bash scripts/release/resolve-plz-tag.sh '[{"tag":"vX.Y.Z"}]'
+# or: mise run release:resolve-plz-tag -- '[{"tag":"vX.Y.Z"}]'
+
+bash scripts/release/changelog-notes.sh X.Y.Z
+# or: mise run release:changelog-notes -- X.Y.Z
 ```
 
 ## Continuous integration

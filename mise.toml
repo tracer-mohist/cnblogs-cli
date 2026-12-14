@@ -68,3 +68,15 @@ run = "shfmt -w scripts"
 [tasks."release:verify"]
 description = "Fail if the version tag does not match Cargo.toml and CHANGELOG."
 run = "bash scripts/release/verify.sh"
+
+[tasks."release:resolve-plz-tag"]
+description = "Resolve the first tag from release-plz releases JSON."
+run = "bash scripts/release/resolve-plz-tag.sh"
+
+[tasks."release:resolve-tag"]
+description = "Resolve the publish tag from event, ref, or release-plz."
+run = "bash scripts/release/resolve-tag.sh"
+
+[tasks."release:changelog-notes"]
+description = "Extract one Keep a Changelog section body from CHANGELOG.md."
+run = "bash scripts/release/changelog-notes.sh"

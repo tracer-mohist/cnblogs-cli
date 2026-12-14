@@ -97,14 +97,7 @@ jobs:
         if: steps.release.outputs.releases_created == 'true'
         env:
           RELEASES: ${{ steps.release.outputs.releases }}
-        run: |
-          set -euo pipefail
-          tag="$(printf '%s\n' "${RELEASES}" | jq -r '.[0].tag')"
-          if [[ -z "${tag}" || "${tag}" == "null" ]]; then
-            echo "release-plz reported releases_created but no tag in outputs" >&2
-            exit 1
-          fi
-          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+        run: bash scripts/release/resolve-plz-tag.sh "${RELEASES}" >>"${GITHUB_OUTPUT}"
 
   # Needs release-plz-release so main-push tagging can feed this job. That job
   # is skipped on tag push / workflow_dispatch, so the default success() gate
@@ -135,21 +128,7 @@ jobs:
           REF: ${{ github.ref }}
           REF_NAME: ${{ github.ref_name }}
           PLZ_TAG: ${{ needs.release-plz-release.outputs.tag }}
-        run: |
-          set -euo pipefail
-          tag=""
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
-            tag="${INPUT_TAG}"
-          elif [[ "${REF}" == refs/tags/v* ]]; then
-            tag="${REF_NAME}"
-          else
-            tag="${PLZ_TAG}"
-          fi
-          if [[ -z "${tag}" ]]; then
-            echo "Could not resolve a version tag to publish" >&2
-            exit 1
-          fi
-          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+        run: bash scripts/release/resolve-tag.sh "${EVENT_NAME}" "${INPUT_TAG}" "${REF}" "${REF_NAME}" "${PLZ_TAG}" >>"${GITHUB_OUTPUT}"
 
       - name: Checkout tag
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -247,24 +226,8 @@ jobs:
           set -euo pipefail
 
           version="${TAG#v}"
-          # Escape regex metacharacters in the SemVer so 1.0.0 does not match 1x0y0.
-          # sed pattern is single-quoted on purpose (literal class, not shell expand).
-          # shellcheck disable=SC2016
-          version_re="$(printf '%s' "${version}" | sed 's/[.[\*^$()+?{|]/\\&/g')"
           notes="$(mktemp)"
-          # awk program is single-quoted on purpose so the shell does not expand it.
-          # shellcheck disable=SC2016
-          awk -v ver_re="${version_re}" '
-            $0 ~ "^## \\[" ver_re "\\]" { p=1; next }
-            p && /^## \[/ { exit }
-            p && /^\[[Uu]nreleased\]:/ { exit }
-            p && /^\[[0-9]/ { exit }
-            p { print }
-          ' CHANGELOG.md >"${notes}"
-          if [[ ! -s "${notes}" ]]; then
-            echo "CHANGELOG.md has no extractable body for ${version}" >&2
-            exit 1
-          fi
+          bash scripts/release/changelog-notes.sh "${version}" >"${notes}"
 
           if gh release view "${TAG}" --repo "${GH_REPO}" >/dev/null 2>&1; then
             echo "Reusing existing GitHub Release ${TAG} (will not delete it)"
