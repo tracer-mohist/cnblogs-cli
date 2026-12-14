@@ -8,6 +8,7 @@ pub(crate) struct CategoryCommand {
     pub(crate) commands: CategoryAction,
 }
 
+/// List, create, update, or delete blog categories.
 #[derive(Debug, Subcommand)]
 pub(crate) enum CategoryAction {
     /// List blog categories (`GET /v2/blog-category-types/1/categories`).

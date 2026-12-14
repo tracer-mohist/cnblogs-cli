@@ -55,3 +55,37 @@ pub(crate) fn validate_non_zero_id(s: &str) -> Result<u64, String> {
         Ok(id)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::{Command, CommandFactory};
+
+    use super::Cli;
+
+    #[test]
+    fn every_command_has_nonempty_about() {
+        let root = Cli::command();
+        let mut empty = Vec::new();
+        collect_empty_abouts(&root, "cnblogs", &mut empty);
+        assert!(
+            empty.is_empty(),
+            "empty clap about on: {}",
+            empty.join(", ")
+        );
+    }
+
+    fn collect_empty_abouts(cmd: &Command, path: &str, empty: &mut Vec<String>) {
+        let about = cmd.get_about().map_or_default(ToString::to_string);
+        if about.trim().is_empty() {
+            empty.push(path.to_owned());
+        }
+        for child in cmd.get_subcommands() {
+            // clap's synthetic `help` is not part of the CLI surface.
+            if child.get_name() == "help" {
+                continue;
+            }
+            let child_path = format!("{path} {}", child.get_name());
+            collect_empty_abouts(child, &child_path, empty);
+        }
+    }
+}

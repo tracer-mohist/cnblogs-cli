@@ -7,8 +7,10 @@ pub(crate) struct FaverateCommand {
     pub(crate) commands: FaverateAction,
 }
 
+/// Browse favorites (`OpenAPI`).
 #[derive(Debug, Subcommand)]
 pub(crate) enum FaverateAction {
+    /// List favorites (`OpenAPI`).
     List(ListArgs),
 }
 

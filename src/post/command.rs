@@ -11,6 +11,7 @@ pub(crate) struct PostCommand {
     pub(crate) commands: PostAction,
 }
 
+/// Create, update, list, show, comment on, or delete blog posts.
 #[derive(Debug, Subcommand)]
 pub(crate) enum PostAction {
     /// Create a post from a local Markdown file (default draft).
