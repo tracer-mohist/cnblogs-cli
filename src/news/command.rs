@@ -7,8 +7,10 @@ pub(crate) struct NewsCommand {
     pub(crate) commands: NewsAction,
 }
 
+/// Browse Cnblogs news items.
 #[derive(Debug, Subcommand)]
 pub(crate) enum NewsAction {
+    /// List news items (`OpenAPI`).
     List(ListArgs),
 }
 
