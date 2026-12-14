@@ -66,9 +66,14 @@ Dry-run `target` values use the same resolved bases. When either override is
 
 - File/dir modes on Unix: `0600` / `0700` when creating or rewriting.
 - `user status` refreshes profile fields and must not clear `token`.
-- `user login <PAT>` writes that token. Unknown keys already in the file are
-  ignored on load (no `deny_unknown_fields`).
-- `user logout` clears the file only; env vars are untouched.
+- `user login` takes the PAT from `CNBLOGS_TOKEN` or stdin (never argv) and
+  writes it. `--dry-run` prints a redacted report with zero network and no
+  credential write. Unknown keys already in the file are ignored on load
+  (no `deny_unknown_fields`).
+- `user logout` clears the file only; env vars are untouched. `--dry-run`
+  prints the clear plan without writing.
+- `user token` prints the effective secret only with `--reveal` (prefer
+  `user status`).
 - Missing `CNBLOGS_TOKEN` for a required operation → `Error::Auth` (exit `3`).
 - Write API requests send `Authorization: Bearer <CNBLOGS_TOKEN>` and
   `Authorization-Type: pat`. Dry-run redacts token material as `***` and does

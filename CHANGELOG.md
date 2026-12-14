@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- [**breaking**] `user login` no longer accepts a token on argv. Provide the
+  OpenAPI PAT via `CNBLOGS_TOKEN` or stdin. `user token` requires `--reveal`.
+- `user login` / `user logout` support `--dry-run` (zero network / no
+  credential write; secrets redacted as `***`).
+
 ## [2.0.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v1.2.0...v2.0.0) - 2026-12-13
 
 ### Added

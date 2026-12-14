@@ -108,16 +108,16 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "user login",
-        summary: "Write CNBLOGS_TOKEN into ~/.cnblogs/token",
+        summary: "Write OpenAPI PAT from env/stdin into ~/.cnblogs/token; supports --dry-run",
         mutating: true,
-        dry_run: false,
+        dry_run: true,
         needs_yes: false,
     },
     CommandEntry {
         path: "user logout",
-        summary: "Clear ~/.cnblogs/token (env vars untouched)",
+        summary: "Clear ~/.cnblogs/token (env vars untouched); supports --dry-run",
         mutating: true,
-        dry_run: false,
+        dry_run: true,
         needs_yes: false,
     },
     CommandEntry {
@@ -129,7 +129,7 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "user token",
-        summary: "Print effective OpenAPI token (env overrides file)",
+        summary: "Print effective OpenAPI token (requires --reveal; prefer user status)",
         mutating: false,
         dry_run: false,
         needs_yes: false,
@@ -285,7 +285,7 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
 
 const AGENT_RULES: &[&str] = &[
     "Prefer global --json / -j for machine parsing; success is exit 0 with one JSON value on stdout; failures leave stdout empty and write one JSON error object on stderr.",
-    "Authenticate with CNBLOGS_TOKEN (env preferred) or cnblogs user login <PAT>. Never print the token in logs.",
+    "Authenticate with CNBLOGS_TOKEN (env preferred) or pipe a PAT into cnblogs user login (never on argv). Never print CNBLOGS_TOKEN; user token requires --reveal.",
     "Blog writes use https://write.cnblogs.com/api with Authorization: Bearer <token> and Authorization-Type: pat.",
     "Public reads of another user's blog stay on https://api.cnblogs.com/api where the command says so.",
     "Use --dry-run on mutating write commands before sending; dry-run does no network and redacts secrets as ***.",
@@ -303,7 +303,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "authenticate",
         use_command: "user login / CNBLOGS_TOKEN",
-        notes: "user status checks without printing the secret; user token prints it",
+        notes: "user status checks without printing the secret; user token needs --reveal",
     },
     DecisionEntry {
         goal: "create or update a Markdown post",

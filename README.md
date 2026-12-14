@@ -28,8 +28,10 @@ Authenticate with an OpenAPI personal access token (from
 
 ```sh
 export CNBLOGS_TOKEN=…          # preferred
-# or:
-cnblogs user login YOUR_PAT
+# or copy env/stdin into ~/.cnblogs/token (never pass the secret on argv):
+cnblogs user login
+printf '%s' "$CNBLOGS_TOKEN" | cnblogs user login
+cnblogs user login --dry-run    # no network / no write; token redacted
 ```
 
 Credentials are stored in `~/.cnblogs/token` (Unix mode `0600`). The same

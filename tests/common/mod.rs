@@ -241,6 +241,8 @@ pub(crate) struct CliOutput {
     pub(crate) status: Option<i32>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
+    /// Present when the command was built with [`CliCommand::retain_home`].
+    pub(crate) home: Option<PathBuf>,
 }
 
 impl CliOutput {
@@ -266,6 +268,14 @@ impl CliOutput {
         let combined = format!("{}{}", self.stdout, self.stderr);
         assert!(!combined.contains(OPENAPI_TOKEN), "token leaked in output");
     }
+
+    pub(crate) fn assert_no_secret_value(&self, secret: &str) {
+        let combined = format!("{}{}", self.stdout, self.stderr);
+        assert!(
+            !combined.contains(secret),
+            "secret leaked in output: {secret}"
+        );
+    }
 }
 
 pub(crate) struct CliCommand {
@@ -277,6 +287,7 @@ pub(crate) struct CliCommand {
     blog_app: Option<String>,
     stdin: Option<Vec<u8>>,
     seed_legacy_cache: bool,
+    retain_home: bool,
 }
 
 impl CliCommand {
@@ -290,7 +301,26 @@ impl CliCommand {
             blog_app: Some(BLOG_APP.to_owned()),
             stdin: None,
             seed_legacy_cache: false,
+            retain_home: false,
         }
+    }
+
+    /// Reuse an existing temp `HOME` (for multi-step credential file checks).
+    pub(crate) fn home(mut self, home: PathBuf) -> Self {
+        self.home = home;
+        self
+    }
+
+    /// Keep `HOME` after the process exits so callers can inspect credential files.
+    pub(crate) fn retain_home(mut self) -> Self {
+        self.retain_home = true;
+        self
+    }
+
+    /// Override `CNBLOGS_TOKEN` for the child (or clear with [`Self::no_credentials`]).
+    pub(crate) fn token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
     }
 
     pub(crate) fn openapi_base(mut self, base: impl Into<String>) -> Self {
@@ -385,13 +415,18 @@ impl CliCommand {
             cmd.output().expect("run cnblogs")
         };
 
-        let result = CliOutput {
+        let home = if self.retain_home {
+            Some(self.home.clone())
+        } else {
+            remove_home(&self.home);
+            None
+        };
+        CliOutput {
             status: output.status.code(),
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-        };
-        remove_home(&self.home);
-        result
+            home,
+        }
     }
 }
 

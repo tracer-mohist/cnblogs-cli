@@ -770,6 +770,152 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_login_logout_dry_run_zero_network_and_no_credential_write() {
+    let server = LoopbackServer::start(deny_all()).await;
+
+    let login_dry = CliCommand::new(&["--json", "user", "login", "--dry-run"])
+        .token("dry-run-login-secret")
+        .openapi_base(&server.openapi_base)
+        .retain_home()
+        .run()
+        .await;
+    assert_dry_run_ok(&login_dry, "PUT");
+    login_dry.assert_no_secret_value("dry-run-login-secret");
+    assert_eq!(login_dry.stdout_json()["target"], "~/.cnblogs/token");
+    assert_eq!(login_dry.stdout_json()["body"]["token"], "***");
+    let login_home = login_dry.home.as_ref().expect("retained home");
+    // Context::new may create an empty credential file; dry-run must not store the secret.
+    let raw = std::fs::read_to_string(login_home.join(".cnblogs/token")).unwrap_or_default();
+    assert!(
+        !raw.contains("dry-run-login-secret"),
+        "login --dry-run must not write the secret"
+    );
+    common::remove_home(login_home);
+
+    let logout_home = common::temp_home();
+    let cache_dir = logout_home.join(".cnblogs");
+    std::fs::create_dir_all(&cache_dir).unwrap();
+    let cache_file = cache_dir.join("token");
+    std::fs::write(
+        &cache_file,
+        br#"{"id":1,"blog_id":2,"blog_app":"ada","username":"Ada","token":"keep-file-token"}"#,
+    )
+    .unwrap();
+    let logout_dry = CliCommand::new(&["--json", "user", "logout", "--dry-run"])
+        .home(logout_home.clone())
+        .no_credentials()
+        .retain_home()
+        .run()
+        .await;
+    assert_dry_run_ok(&logout_dry, "DELETE");
+    logout_dry.assert_no_secret_value("keep-file-token");
+    let kept = std::fs::read_to_string(&cache_file).unwrap();
+    assert!(
+        kept.contains("keep-file-token"),
+        "logout --dry-run must not clear the credential file"
+    );
+    common::remove_home(&logout_home);
+
+    assert_eq!(server.request_count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_login_from_env_writes_cache_without_printing_secret() {
+    let server = LoopbackServer::start(router(|req| {
+        assert_eq!(req.method, "GET");
+        assert_eq!(req.path, "/api/users");
+        assert_eq!(
+            req.header("authorization"),
+            Some("Bearer env-login-secret-pat")
+        );
+        MockResponse::json(200, user_info_json())
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "user", "login"])
+        .token("env-login-secret-pat")
+        .openapi_base(&server.openapi_base)
+        .retain_home()
+        .run()
+        .await;
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    out.assert_no_secret_value("env-login-secret-pat");
+    let value = out.stdout_json();
+    assert_eq!(value["display_name"], "Ada");
+    assert!(!value.to_string().contains("env-login-secret-pat"));
+    let home = out.home.as_ref().expect("retained home");
+    let raw = std::fs::read_to_string(home.join(".cnblogs/token")).unwrap();
+    assert!(raw.contains("env-login-secret-pat"));
+    assert_eq!(server.request_count(), 1);
+    common::remove_home(home);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_login_from_stdin_writes_cache_without_printing_secret() {
+    let server = LoopbackServer::start(router(|req| {
+        assert_eq!(req.path, "/api/users");
+        assert_eq!(
+            req.header("authorization"),
+            Some("Bearer stdin-login-secret-pat")
+        );
+        MockResponse::json(200, user_info_json())
+    }))
+    .await;
+
+    let out = CliCommand::new(&["--json", "user", "login"])
+        .no_credentials()
+        .stdin_str("stdin-login-secret-pat\n")
+        .openapi_base(&server.openapi_base)
+        .retain_home()
+        .run()
+        .await;
+    assert_eq!(out.status, Some(0), "stderr={}", out.stderr);
+    out.assert_no_secret_value("stdin-login-secret-pat");
+    assert_eq!(out.stdout_json()["blog_app"], BLOG_APP);
+    let home = out.home.as_ref().expect("retained home");
+    let raw = std::fs::read_to_string(home.join(".cnblogs/token")).unwrap();
+    assert!(raw.contains("stdin-login-secret-pat"));
+    common::remove_home(home);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_login_rejects_argv_token() {
+    // Positional PAT is no longer accepted; clap fails before login runs.
+    // Clap may echo the unexpected argument in its usage text — that is why
+    // secrets must not be placed on argv in the first place.
+    let out = CliCommand::new(&["--json", "user", "login", "argv-secret-must-fail"])
+        .no_credentials()
+        .run()
+        .await;
+    assert_eq!(out.status, Some(2), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr_json()["error"]["code"], "usage");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_token_requires_reveal_and_reveal_is_opt_in() {
+    let denied = CliCommand::new(&["--json", "user", "token"])
+        .token("reveal-secret-pat")
+        .run()
+        .await;
+    assert_eq!(denied.status, Some(2), "stderr={}", denied.stderr);
+    assert_eq!(denied.stdout, "");
+    assert_eq!(denied.stderr_json()["error"]["code"], "usage");
+    denied.assert_no_secret_value("reveal-secret-pat");
+
+    let revealed = CliCommand::new(&["--json", "user", "token", "--reveal"])
+        .token("reveal-secret-pat")
+        .run()
+        .await;
+    assert_eq!(revealed.status, Some(0), "stderr={}", revealed.stderr);
+    assert_eq!(revealed.stdout_json()["token"], "reveal-secret-pat");
+    assert_eq!(revealed.stdout_json()["token_source"], "env");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn post_show_empty_body_is_not_found() {
     let server = LoopbackServer::start(router(|req| {
         assert_eq!(req.method, "GET");
