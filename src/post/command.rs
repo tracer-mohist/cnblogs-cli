@@ -99,7 +99,7 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "category-id", value_parser = validate_non_zero_id)]
     pub(crate) category_id: Vec<u64>,
 
-    /// Tag name; repeatable (overrides front matter `tags` when any given)
+    /// Tag name; repeatable. Any `--tag` replaces the full tag set (overrides front matter `tags`). Omit to leave tags unchanged on update.
     #[arg(long = "tag", value_parser = NonEmptyStringValueParser::new())]
     pub(crate) tag: Vec<String>,
 

@@ -76,6 +76,11 @@ cnblogs category delete 3 --dry-run
 cnblogs category delete 3 --yes
 
 cnblogs tag list
+# Tags are managed only through posts (no blog-wide rename/merge/delete).
+# Any --tag replaces the full tag set; omit --tag to leave tags unchanged.
+cnblogs --json post show 123 --full                 # read current tags
+cnblogs post update 123 --tag newname --tag other --dry-run
+cnblogs post update 123 --tag newname --tag other   # rename/merge on that post
 
 cnblogs image upload ./shot.png --dry-run
 cnblogs image upload ./shot.png                   # prints URL

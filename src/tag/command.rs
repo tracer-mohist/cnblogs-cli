@@ -6,9 +6,9 @@ pub(crate) struct TagCommand {
     pub(crate) commands: TagAction,
 }
 
-/// List blog tags on the write API.
+/// List blog tags (read-only; rename/merge via `post update --tag`).
 #[derive(Debug, Subcommand)]
 pub(crate) enum TagAction {
-    /// List tags (`GET /tags/list`).
+    /// List tags (`GET /tags/list`). Tags are changed only through posts.
     List,
 }
