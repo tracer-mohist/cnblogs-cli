@@ -305,32 +305,35 @@ an empty body; then success is `{"created":true}`.
 |---------|----------------|
 | `category list` | Array of `{category_id,title,description,item_count,visible,order,parent_id}` (`parent_id` is always present: parent id or `null` for top-level; nested API `children` are flattened into this list) |
 | `category list --site` | Array of `{id,title,parent_id?,children?}` |
-| `category create <title> …` | `{category_id?,title,visible,description}` |
+| `category create <title> …` | `{category_id?,title,visible,description,parent_id}` (`parent_id` null when top-level) |
 | `category update <id> …` | Updated category object (same `category_id`, always includes `parent_id`) |
 | `category delete <id> --yes` | `{"id":…,"deleted":true}` (empty categories only; non-empty needs `--force`) |
 | `category delete <id> --yes --force` | Same delete success shape when `item_count` > 0 |
 | create/update `--dry-run` | `{"dry_run":true,"method","target","body"}` (secrets → `***`) |
-| `category update … --dry-run` | Same dry-run object; `body` has `categoryId` plus only supplied fields (correct JSON types); omitted fields and `itemCount` are listed in `unchanged_fields` (kept from the current category). No network. |
+| `category update … --dry-run` | Same dry-run object; `body` has `categoryId` plus only supplied fields (correct JSON types); omitted fields, `parentId` when unset, and `itemCount` are listed in `unchanged_fields`. No network unless `--parent-id` > 0 needs validation. |
 | `category delete … --dry-run` | `{"dry_run":true,"method":"DELETE","target","body"}` where `body` is `{id,title,item_count,post_ids,non_empty,requires_force}`; read-only GETs only (no `DELETE`) |
 
 `category list` is `GET /v2/blog-category-types/1/categories`. Create is
 `POST /category/blog/1` (`title`, `visible`, `description`; `--hidden` sets
-`visible` false). Update fetches the current row and `PUT /category/blog/{id}`
-with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`.
-Update dry-run does not fetch; it prints supplied fields only and lists the
-rest in `unchanged_fields` (no `"unchanged"` placeholders in typed slots).
-Delete is `DELETE /category/blog/{id}`. Delete dry-run (and the real delete
-guard) fetches the category plus `GET /posts/list?cid=` so `body` reports
-`item_count` and `post_ids`; it never sends `DELETE`. Non-empty categories
-require `--force` with `--yes`. Server-side fate of member posts on a
-non-empty delete is **UNVERIFIED** offline. `--dry-run` is checked before
+`visible` false; optional `--parent-id` adds `parentId`, with `0` meaning
+top-level / omit). Update fetches the current row and `PUT /category/blog/{id}`
+with `categoryId`, `title`, `description`, `itemCount`, `order`, `visible`, and
+`parentId` only when `--parent-id` was set (`0` sends JSON `null` to clear).
+`--parent-id` is validated against the blog list before any write: unknown id,
+self-parent, and descendant parents are usage errors (exit 2). Update dry-run
+prints supplied fields only and lists the rest in `unchanged_fields` (no
+`"unchanged"` placeholders); with `--parent-id` > 0 it issues a read-only list
+GET to validate. Delete is `DELETE /category/blog/{id}`. Delete dry-run (and
+the real delete guard) fetches the category plus `GET /posts/list?cid=` so
+`body` reports `item_count` and `post_ids`; it never sends `DELETE`. Non-empty
+categories require `--force` with `--yes`. Server-side fate of member posts on
+a non-empty delete is **UNVERIFIED** offline. `--dry-run` is checked before
 `--yes`.
 
-Create and update do **not** send or accept a parent. Official
-`cnblogs/vscode-cnb` create/update DTOs (`PostCatAddDto`, `PostCatUpdateDto`)
-omit `parentId`; whether the write API accepts a parent on create/update is
-**UNVERIFIED** offline (no live write probe). Human `category list` indents
-children under their parent.
+Whether the live write API accepts `parentId` on create/update is
+**UNVERIFIED** offline (no live write probe; vscode-cnb DTOs omit it). The CLI
+still sends `parentId` when `--parent-id` is set so a post-release live check
+can confirm. Human `category list` indents children under their parent.
 
 ```json
 [
@@ -360,7 +363,8 @@ children under their parent.
   "category_id": 1536823,
   "title": "Rust",
   "visible": true,
-  "description": ""
+  "description": "",
+  "parent_id": null
 }
 ```
 

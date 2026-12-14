@@ -30,10 +30,30 @@ pub(crate) struct CategoryUpdateBody {
     pub(crate) item_count: i64,
     pub(crate) order: i64,
     pub(crate) visible: bool,
+    /// Present only when `--parent-id` was set (`null` clears to top-level).
+    /// Live server acceptance of `parentId` is **UNVERIFIED**.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) parent_id: Option<OptionalParentId>,
+}
+
+/// Wire helper so `parentId` can be JSON `null` (clear) or a number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OptionalParentId(pub(crate) Option<i64>);
+
+impl Serialize for OptionalParentId {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        match self.0 {
+            Some(id) => serializer.serialize_i64(id),
+            None => serializer.serialize_none(),
+        }
+    }
 }
 
 impl Category {
-    pub(crate) fn to_update_body(&self) -> CategoryUpdateBody {
+    pub(crate) fn to_update_body(&self, send_parent: bool) -> CategoryUpdateBody {
         CategoryUpdateBody {
             category_id: self.category_id,
             title: self.title.clone(),
@@ -41,6 +61,7 @@ impl Category {
             item_count: self.item_count,
             order: self.order,
             visible: self.visible,
+            parent_id: send_parent.then_some(OptionalParentId(self.parent_id)),
         }
     }
 }
@@ -51,6 +72,9 @@ pub(crate) struct CategoryCreateBody {
     pub(crate) title: String,
     pub(crate) visible: bool,
     pub(crate) description: String,
+    /// Omitted when unset / top-level. Live server acceptance is **UNVERIFIED**.
+    #[serde(rename = "parentId", skip_serializing_if = "Option::is_none")]
+    pub(crate) parent_id: Option<i64>,
 }
 
 /// Success body for `category create`.
@@ -61,6 +85,8 @@ pub(crate) struct CreateCategoryJson {
     pub(crate) title: String,
     pub(crate) visible: bool,
     pub(crate) description: String,
+    /// Always present (`null` for top-level) when the create requested a parent.
+    pub(crate) parent_id: Option<i64>,
 }
 
 /// One site preset category (`GET /category/site`).
@@ -288,6 +314,27 @@ fn json_post_id(value: &Value) -> Option<u64> {
     u64::try_from(id).ok()
 }
 
+/// CLI `--parent-id` patch: omit, clear to top-level, or set a parent id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParentPatch {
+    Unchanged,
+    Clear,
+    Set(i64),
+}
+
+impl ParentPatch {
+    pub(crate) const fn is_set(self) -> bool {
+        !matches!(self, Self::Unchanged)
+    }
+
+    pub(crate) const fn as_option(self) -> Option<i64> {
+        match self {
+            Self::Unchanged | Self::Clear => None,
+            Self::Set(id) => Some(id),
+        }
+    }
+}
+
 /// Fields a dry-run update can show without fetching the current category.
 pub(crate) fn dry_run_update_body(
     id: i64,
@@ -295,6 +342,7 @@ pub(crate) fn dry_run_update_body(
     description: Option<&str>,
     visible: Option<bool>,
     order: Option<i64>,
+    parent: ParentPatch,
 ) -> DryRunUpdateBody {
     let mut map = Map::new();
     let mut unchanged_fields = Vec::new();
@@ -323,6 +371,15 @@ pub(crate) fn dry_run_update_body(
         }
         None => unchanged_fields.push("order"),
     }
+    match parent {
+        ParentPatch::Set(parent_id) => {
+            map.insert("parentId".into(), Value::from(parent_id));
+        }
+        ParentPatch::Clear => {
+            map.insert("parentId".into(), Value::Null);
+        }
+        ParentPatch::Unchanged => unchanged_fields.push("parentId"),
+    }
     // Real writes send the current itemCount; dry-run never fetches it.
     unchanged_fields.push("itemCount");
     DryRunUpdateBody {
@@ -331,28 +388,145 @@ pub(crate) fn dry_run_update_body(
     }
 }
 
+/// Normalize CLI `--parent-id` (`0` → top-level `None`).
+pub(crate) fn parent_id_from_cli(raw: u64) -> Result<Option<i64>> {
+    if raw == 0 {
+        return Ok(None);
+    }
+    i64::try_from(raw)
+        .map(Some)
+        .map_err(|_err| Error::Usage(format!("parent id {raw} does not fit in a JSON number")))
+}
+
+/// Reject unknown parents, self-parent, and descendant cycles before any write.
+///
+/// `category_id` is `Some` for updates (self / descendant checks) and `None`
+/// for creates.
+pub(crate) fn validate_parent_choice(
+    categories: &[Category],
+    category_id: Option<i64>,
+    parent_id: Option<i64>,
+) -> Result<()> {
+    let Some(parent) = parent_id else {
+        return Ok(());
+    };
+    if let Some(self_id) = category_id
+        && parent == self_id
+    {
+        return Err(Error::Usage(format!(
+            "category {self_id} cannot be its own parent"
+        )));
+    }
+    if !categories.iter().any(|cat| cat.category_id == parent) {
+        return Err(Error::Usage(format!("parent category {parent} not found")));
+    }
+    if let Some(self_id) = category_id
+        && is_descendant_of(categories, parent, self_id)
+    {
+        return Err(Error::Usage(format!(
+            "parent category {parent} is a descendant of {self_id}"
+        )));
+    }
+    Ok(())
+}
+
+/// True when `maybe_descendant` lies under `ancestor` in the parent chain.
+fn is_descendant_of(categories: &[Category], maybe_descendant: i64, ancestor: i64) -> bool {
+    let mut current = maybe_descendant;
+    for _ in 0..=categories.len() {
+        let Some(cat) = categories.iter().find(|c| c.category_id == current) else {
+            return false;
+        };
+        match cat.parent_id {
+            Some(p) if p == ancestor => return true,
+            Some(p) => current = p,
+            None => return false,
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn dry_run_update_lists_omitted_fields_without_placeholders() {
-        let preview = dry_run_update_body(9, Some(".NET Core"), None, None, None);
+        let preview = dry_run_update_body(
+            9,
+            Some(".NET Core"),
+            None,
+            None,
+            None,
+            ParentPatch::Unchanged,
+        );
         assert_eq!(preview.body["categoryId"], 9);
         assert_eq!(preview.body["title"], ".NET Core");
         assert!(preview.body.get("description").is_none());
         assert!(preview.body.get("visible").is_none());
         assert!(preview.body.get("order").is_none());
+        assert!(preview.body.get("parentId").is_none());
         assert!(preview.body.get("itemCount").is_none());
         assert_eq!(
             preview.unchanged_fields,
-            vec!["description", "visible", "order", "itemCount"]
+            vec!["description", "visible", "order", "parentId", "itemCount"]
         );
         assert!(
             !serde_json::to_string(&preview.body)
                 .unwrap()
                 .contains(":\"unchanged\"")
         );
+    }
+
+    #[test]
+    fn dry_run_update_shows_parent_id_and_clear() {
+        let set = dry_run_update_body(9, None, None, None, None, ParentPatch::Set(1));
+        assert_eq!(set.body["parentId"], 1);
+        assert!(!set.unchanged_fields.contains(&"parentId"));
+        let clear = dry_run_update_body(9, None, None, None, None, ParentPatch::Clear);
+        assert!(clear.body["parentId"].is_null());
+    }
+
+    #[test]
+    fn validate_parent_rejects_unknown_self_and_descendant() {
+        let cats = vec![
+            Category {
+                category_id: 1,
+                title: "Root".into(),
+                description: String::new(),
+                item_count: 0,
+                visible: true,
+                order: 1,
+                parent_id: None,
+            },
+            Category {
+                category_id: 2,
+                title: "Child".into(),
+                description: String::new(),
+                item_count: 0,
+                visible: true,
+                order: 1,
+                parent_id: Some(1),
+            },
+            Category {
+                category_id: 3,
+                title: "Grand".into(),
+                description: String::new(),
+                item_count: 0,
+                visible: true,
+                order: 1,
+                parent_id: Some(2),
+            },
+        ];
+        assert!(validate_parent_choice(&cats, None, Some(1)).is_ok());
+        assert!(validate_parent_choice(&cats, Some(2), Some(1)).is_ok());
+        assert!(validate_parent_choice(&cats, Some(2), None).is_ok());
+        let unknown = validate_parent_choice(&cats, None, Some(99)).unwrap_err();
+        assert!(unknown.to_string().contains("not found"));
+        let self_parent = validate_parent_choice(&cats, Some(2), Some(2)).unwrap_err();
+        assert!(self_parent.to_string().contains("its own parent"));
+        let cycle = validate_parent_choice(&cats, Some(1), Some(3)).unwrap_err();
+        assert!(cycle.to_string().contains("descendant"));
     }
 
     #[test]

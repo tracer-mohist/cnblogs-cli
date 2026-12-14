@@ -306,6 +306,10 @@ fn category_crud_router(req: &common::CapturedRequest) -> MockResponse {
             assert_eq!(body["itemCount"], 4);
             assert_eq!(body["visible"], true);
             assert_eq!(body["order"], 1);
+            assert!(
+                body.get("parentId").is_none(),
+                "title-only update must omit parentId"
+            );
             MockResponse::text(200, "")
         }
         ("DELETE", "/write/category/blog/3" | "/write/category/blog/5") => {
@@ -400,6 +404,190 @@ async fn category_crud_tag_list_and_site_send_pat() {
     assert_eq!(tags.stdout_json()[0]["name"], "cli");
     assert_eq!(tags.stdout_json()[0]["use_count"], 5);
     assert_eq!(tags.stdout_json()[0]["private_use_count"], 1);
+
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "single loopback covers create/update/dry-run/validation paths together"
+)]
+async fn category_parent_id_create_update_and_validation() {
+    let nested = r#"{
+        "categories":[
+            {
+                "categoryId":1,"title":"Dev","description":"root","itemCount":0,"visible":true,"order":1,"parentId":null,
+                "children":[
+                    {"categoryId":2,"title":"Rust","description":"child","itemCount":0,"visible":true,"order":1,"parentId":1,
+                     "children":[{"categoryId":3,"title":"CLI","description":"","itemCount":0,"visible":true,"order":1,"parentId":2}]}
+                ]
+            }
+        ]
+    }"#;
+    let server = LoopbackServer::start(router(move |req| {
+        assert_pat(req);
+        let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+        match (req.method.as_str(), path) {
+            ("GET", "/write/v2/blog-category-types/1/categories") => {
+                MockResponse::json(200, nested)
+            }
+            ("POST", "/write/category/blog/1") => {
+                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(body["title"], "Under");
+                assert_eq!(body["parentId"], 1);
+                MockResponse::json(200, r#"{"categoryId":9,"title":"Under"}"#)
+            }
+            ("PUT", "/write/category/blog/2") => {
+                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(body["categoryId"], 2);
+                assert!(body["parentId"].is_null());
+                MockResponse::text(200, "")
+            }
+            ("PUT", "/write/category/blog/3") => {
+                let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+                assert_eq!(body["parentId"], 1);
+                MockResponse::text(200, "")
+            }
+            _ => MockResponse::json(404, format!(r#"{{"message":"unexpected {}"}}"#, req.path)),
+        }
+    }))
+    .await;
+    let base = server.write_api_base.clone();
+
+    let create_dry = CliCommand::new(&[
+        "--json",
+        "category",
+        "create",
+        "Under",
+        "--parent-id",
+        "1",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(create_dry.status, Some(0), "stderr={}", create_dry.stderr);
+    assert_eq!(create_dry.stdout_json()["dry_run"], true);
+    assert_eq!(create_dry.stdout_json()["body"]["parentId"], 1);
+
+    let create_bad = CliCommand::new(&[
+        "--json",
+        "category",
+        "create",
+        "Nope",
+        "--parent-id",
+        "99",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(create_bad.status, Some(2), "stderr={}", create_bad.stderr);
+    assert!(
+        create_bad.stderr.contains("not found"),
+        "stderr={}",
+        create_bad.stderr
+    );
+
+    let created = CliCommand::new(&["--json", "category", "create", "Under", "--parent-id", "1"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(created.status, Some(0), "stderr={}", created.stderr);
+    assert_eq!(created.stdout_json()["category_id"], 9);
+    assert_eq!(created.stdout_json()["parent_id"], 1);
+
+    let update_dry = CliCommand::new(&[
+        "--json",
+        "category",
+        "update",
+        "3",
+        "--parent-id",
+        "1",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(update_dry.status, Some(0), "stderr={}", update_dry.stderr);
+    assert_eq!(update_dry.stdout_json()["body"]["parentId"], 1);
+    assert!(
+        update_dry.stdout_json()["unchanged_fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "title")
+    );
+
+    let clear_dry = CliCommand::new(&[
+        "--json",
+        "category",
+        "update",
+        "2",
+        "--parent-id",
+        "0",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(clear_dry.status, Some(0), "stderr={}", clear_dry.stderr);
+    assert!(clear_dry.stdout_json()["body"]["parentId"].is_null());
+    // Clearing to top-level does not need a list fetch.
+    // (other cases above already GETted)
+
+    let self_parent = CliCommand::new(&[
+        "--json",
+        "category",
+        "update",
+        "2",
+        "--parent-id",
+        "2",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(self_parent.status, Some(2), "stderr={}", self_parent.stderr);
+    assert!(
+        self_parent.stderr.contains("its own parent"),
+        "stderr={}",
+        self_parent.stderr
+    );
+
+    let descendant = CliCommand::new(&[
+        "--json",
+        "category",
+        "update",
+        "1",
+        "--parent-id",
+        "3",
+        "--dry-run",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(descendant.status, Some(2), "stderr={}", descendant.stderr);
+    assert!(
+        descendant.stderr.contains("descendant"),
+        "stderr={}",
+        descendant.stderr
+    );
+
+    let cleared = CliCommand::new(&["--json", "category", "update", "2", "--parent-id", "0"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(cleared.status, Some(0), "stderr={}", cleared.stderr);
+    assert!(cleared.stdout_json()["parent_id"].is_null());
+
+    let moved = CliCommand::new(&["--json", "category", "update", "3", "--parent-id", "1"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(moved.status, Some(0), "stderr={}", moved.stderr);
+    assert_eq!(moved.stdout_json()["parent_id"], 1);
 
     server.shutdown().await;
 }
@@ -1289,7 +1477,10 @@ async fn update_dry_run_lists_unchanged_fields_without_placeholders() {
     assert!(cat_json["body"].get("visible").is_none());
     assert!(cat_json["body"].get("order").is_none());
     assert!(cat_json["body"].get("itemCount").is_none());
-    assert_unchanged_fields(&cat_json, &["description", "visible", "order", "itemCount"]);
+    assert_unchanged_fields(
+        &cat_json,
+        &["description", "visible", "order", "parentId", "itemCount"],
+    );
 
     assert_eq!(server.request_count(), 0);
     server.shutdown().await;
