@@ -1,6 +1,6 @@
 //! 博客园 API 和 CLI 的封装。
-// Binary-only crate: former lib surface stays as modules. Targeted clippy
-// allows below keep historical naming; do not add a crate-wide dead_code allow.
+// Binary-only crate. Targeted clippy allows below keep historical naming;
+// do not add a crate-wide dead_code allow.
 #![allow(
     clippy::struct_field_names,
     reason = "CacheDir.cache_dir naming predates binary-only crate; avoid-breaking-exported-api no longer applies"

@@ -2,9 +2,6 @@ use jiff::Timestamp;
 use owo_colors::OwoColorize;
 use serde::{Deserialize, Serialize};
 
-use crate::shared::error::Result;
-use crate::shared::html_md::html_to_markdown;
-
 #[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 #[serde(rename_all(deserialize = "PascalCase", serialize = "snake_case"))]
@@ -48,28 +45,6 @@ impl PostInfo {
             title = self.title.bold().bright_magenta(),
             author = self.author,
             space = "",
-        )
-    }
-
-    #[expect(
-        dead_code,
-        reason = "former crate-private API retained after binary-only migration"
-    )]
-    pub(crate) fn as_markdown_header(&self) -> String {
-        format!("# {title}\n", title = self.title)
-    }
-
-    #[expect(
-        dead_code,
-        reason = "former crate-private API retained after binary-only migration"
-    )]
-    pub(crate) fn as_markdown_foot(&self) -> String {
-        format!(
-            "\n[阅读数：{vc}]  [评论数：{cc}]  [点赞数：{dc}]  [创建时间：{time}]",
-            vc = self.view_count,
-            cc = self.comment_count,
-            dc = self.digg_count,
-            time = self.post_date,
         )
     }
 }
@@ -227,31 +202,6 @@ pub(crate) struct CommentCreatedId {
 #[derive(Debug, Serialize)]
 pub(crate) struct CommentCreatedFlag {
     pub(crate) created: bool,
-}
-
-#[expect(
-    dead_code,
-    reason = "former crate-private API retained after binary-only migration"
-)]
-pub(crate) struct PostContent {
-    pub(crate) info: PostInfo,
-    pub(crate) content: String,
-}
-
-impl PostContent {
-    #[expect(
-        dead_code,
-        reason = "former crate-private API retained after binary-only migration"
-    )]
-    pub(crate) fn into_format(self) -> Result<String> {
-        let body = html_to_markdown(&self.content)?;
-
-        Ok(format!(
-            "{header}{body}{footer}",
-            header = self.info.as_markdown_header(),
-            footer = self.info.as_markdown_foot()
-        ))
-    }
 }
 
 #[cfg(test)]
