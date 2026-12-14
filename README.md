@@ -74,8 +74,9 @@ cnblogs category list
 cnblogs category list --site
 cnblogs category create 'Rust' --description 'notes' --dry-run
 cnblogs category update 3 --title 'New name'
-cnblogs category delete 3 --dry-run
-cnblogs category delete 3 --yes
+cnblogs category delete 3 --dry-run               # preview item_count + post_ids (GETs only)
+cnblogs category delete 3 --yes                   # empty categories
+cnblogs category delete 3 --yes --force           # required when item_count > 0
 
 cnblogs tag list
 # Tags are managed only through posts (no blog-wide rename/merge/delete).

@@ -17,7 +17,7 @@ pub(crate) enum CategoryAction {
     Create(CreateArgs),
     /// Update a category (`PUT /category/blog/{id}`).
     Update(UpdateArgs),
-    /// Delete a category (`DELETE /category/blog/{id}`; requires `--yes`).
+    /// Delete a category (`DELETE /category/blog/{id}`; `--yes`, and `--force` when non-empty).
     Delete(DeleteArgs),
 }
 
@@ -84,7 +84,11 @@ pub(crate) struct DeleteArgs {
     #[arg(long = "yes")]
     pub(crate) yes: bool,
 
-    /// Print the request without sending it
+    /// Allow deleting a category that still has posts (`item_count` > 0)
+    #[arg(long = "force")]
+    pub(crate) force: bool,
+
+    /// Print the delete plan with `item_count` and `post_ids` (read-only GETs; no DELETE)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
 }

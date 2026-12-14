@@ -241,7 +241,7 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "category delete",
-        summary: "Delete a category; --dry-run before --yes",
+        summary: "Delete a category; --dry-run previews posts; --force when non-empty; --yes",
         mutating: true,
         dry_run: true,
         needs_yes: true,
@@ -288,8 +288,8 @@ const AGENT_RULES: &[&str] = &[
     "Authenticate with CNBLOGS_TOKEN (env preferred) or pipe a PAT into cnblogs user login (never on argv). Never print CNBLOGS_TOKEN; user token requires --reveal.",
     "Blog writes use https://write.cnblogs.com/api with Authorization: Bearer <token> and Authorization-Type: pat.",
     "Public reads of another user's blog stay on https://api.cnblogs.com/api where the command says so.",
-    "Use --dry-run on mutating write commands before sending; dry-run does no network and redacts secrets as ***.",
-    "Deletes require --yes unless --dry-run; evaluate --dry-run before --yes.",
+    "Use --dry-run on mutating write commands before sending; dry-run does no write and redacts secrets as ***. Most dry-runs also skip the network; category delete --dry-run issues read-only GETs for item_count/post_ids and never DELETE.",
+    "Deletes require --yes unless --dry-run; evaluate --dry-run before --yes. Non-empty category delete also requires --force (server effect on member posts is unverified offline).",
     "post create defaults to draft; pass --publish to publish. post update keeps omitted fields and publish status unless flagged. --description / front matter description sets the post summary (write-API description).",
     "This skill command is a read-only prompt only; it is not a publish facade and does not call the network.",
 ];
