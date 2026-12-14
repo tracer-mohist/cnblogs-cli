@@ -312,7 +312,7 @@ fn category_crud_router(req: &common::CapturedRequest) -> MockResponse {
             );
             MockResponse::text(200, "")
         }
-        ("DELETE", "/write/category/blog/3" | "/write/category/blog/5") => {
+        ("DELETE", "/write/category/blog/1/3" | "/write/category/blog/1/5") => {
             MockResponse::text(200, "")
         }
         ("GET", "/write/posts/list") => {
@@ -394,6 +394,13 @@ async fn category_crud_tag_list_and_site_send_pat() {
     assert_eq!(deleted.status, Some(0), "stderr={}", deleted.stderr);
     assert_eq!(deleted.stdout_json()["deleted"], true);
     assert_eq!(deleted.stdout_json()["id"], 5);
+    assert!(
+        server
+            .requests()
+            .iter()
+            .any(|req| req.method == "DELETE" && req.path == "/write/category/blog/1/5"),
+        "expected DELETE /write/category/blog/1/5"
+    );
 
     let tags = CliCommand::new(&["--json", "tag", "list"])
         .write_api_base(&base)
@@ -665,7 +672,7 @@ fn category_delete_router(req: &common::CapturedRequest) -> MockResponse {
                 MockResponse::json(200, category_posts_json())
             }
         }
-        ("DELETE", "/write/category/blog/3") => MockResponse::text(200, ""),
+        ("DELETE", "/write/category/blog/1/3") => MockResponse::text(200, ""),
         ("DELETE", _) => MockResponse::json(500, r#"{"message":"unexpected delete"}"#),
         _ => MockResponse::json(404, format!(r#"{{"message":"unexpected {}"}}"#, req.path)),
     }
@@ -680,7 +687,13 @@ async fn category_delete_dry_run_previews_posts_without_delete() {
         .run()
         .await;
     assert_dry_run_ok(&out, "DELETE");
-    let body = &out.stdout_json()["body"];
+    let dry = out.stdout_json();
+    let target = dry["target"].as_str().unwrap();
+    assert!(
+        target.ends_with("/category/blog/1/3"),
+        "dry-run target must use type/id path, got {target}"
+    );
+    let body = &dry["body"];
     assert_eq!(body["id"], 3);
     assert_eq!(body["title"], "Rust");
     assert_eq!(body["item_count"], 4);
@@ -729,6 +742,13 @@ async fn category_delete_refuses_non_empty_without_force() {
     assert_eq!(forced.status, Some(0), "stderr={}", forced.stderr);
     assert_eq!(forced.stdout_json()["deleted"], true);
     assert_eq!(forced.stdout_json()["id"], 3);
+    let deletes: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|req| req.method == "DELETE")
+        .map(|req| req.path)
+        .collect();
+    assert_eq!(deletes, vec!["/write/category/blog/1/3".to_owned()]);
     server.shutdown().await;
 }
 
