@@ -192,7 +192,7 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "post list",
-        summary: "List posts (public OpenAPI by blog name, or write API filters)",
+        summary: "List posts (public OpenAPI by blog name, or write API filters; --with-taxonomies)",
         mutating: false,
         dry_run: false,
         needs_yes: false,
@@ -314,6 +314,11 @@ const DECISIONS: &[DecisionEntry] = &[
         goal: "list drafts or search own posts",
         use_command: "post list --include-drafts | --search | --category-id",
         notes: "no blog name uses write API list",
+    },
+    DecisionEntry {
+        goal: "inventory category ids and tags for own posts",
+        use_command: "post list --with-taxonomies --include-drafts",
+        notes: "adds category_ids/tags per item; one GET /posts/{id} per list row when the list omits them",
     },
     DecisionEntry {
         goal: "read full post Markdown including drafts",

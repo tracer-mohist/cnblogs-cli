@@ -136,6 +136,7 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 |---------|----------------|
 | `post list <blog>` | Array of OpenAPI posts (another user's public blog) |
 | `post list` / `--include-drafts` / `--category-id` / `--search` | Write-API page: `items`, `page_index`, `page_size`, `total_count` |
+| `post list --with-taxonomies` | Same page; each item also has `category_ids` and `tags` (same values as `post show --full`) |
 | `post show <id>` | `{"id":…,"markdown":"…"}` |
 | `post show <id> --full` | Write-API post (`id`,`title`,`url`,`description`,`auto_description`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
 | `post show <id> --comments` | Same as `post comment list` (comment array) |
@@ -168,12 +169,18 @@ when set; when that field is empty the list shows the server auto summary.
 File path `-` reads Markdown from stdin.
 
 `post list <blog>` is the public OpenAPI list. With no blog name, or with
-`--include-drafts`, `--category-id`, or `--search`, the list is
-`GET /posts/list` (`t=1`, `p`, `s`, optional `search` and `cid`).
+`--include-drafts`, `--category-id`, `--search`, or `--with-taxonomies`, the
+list is `GET /posts/list` (`t=1`, `p`, `s`, optional `search` and `cid`).
 When `--page-index` is past the last page (or the write API reports a
 different `pageIndex` than requested, which happens when that endpoint wraps
 to page 1), the CLI returns an empty `items` array with the requested
 `page_index`, and keeps `page_size` / `total_count` from the response.
+Default write-API list items omit `category_ids` and `tags` (the list
+endpoint does not include them). `--with-taxonomies` adds those fields on
+each item: it uses them from the list payload when present, otherwise the
+same write `GET /posts/{id}` fetch / parse / not-found mapping as
+`post show --full` (one request per item on the page). Existing list
+consumers keep the default shape.
 `post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`,
 plus `description` and read-only `auto_description` (`autoDesc`).
 `post show --comments` lists comments via OpenAPI (same shape as
@@ -227,6 +234,29 @@ an empty body; then success is `{"created":true}`.
       "access_permission": 0,
       "view_count": 1,
       "date_published": "2026-01-02T03:04:05"
+    }
+  ],
+  "page_index": 1,
+  "page_size": 10,
+  "total_count": 1
+}
+```
+
+```json
+{
+  "items": [
+    {
+      "id": 42,
+      "title": "Draft note",
+      "url": "https://www.cnblogs.com/ada/p/42",
+      "is_draft": true,
+      "is_published": false,
+      "is_markdown": true,
+      "access_permission": 0,
+      "view_count": 1,
+      "date_published": "2026-01-02T03:04:05",
+      "category_ids": [3],
+      "tags": ["cli"]
     }
   ],
   "page_index": 1,

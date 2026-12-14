@@ -153,10 +153,13 @@ lives in `auth/`, users still run `cnblogs user …`.
   shows names in `categoryNames`; omitted update fields (including
   `description`) appear in `unchanged_fields`. Path `-` reads stdin.
   `post list <blog>` stays on OpenAPI. `post list` with no blog name, or
-  `--include-drafts` / `--category-id` / `--search`, uses
-  `GET /posts/list?t=1&p=&s=&search=&cid=`. That write endpoint wraps past
-  the last page to page 1; the CLI maps an out-of-range (or mismatched)
+  `--include-drafts` / `--category-id` / `--search` / `--with-taxonomies`,
+  uses `GET /posts/list?t=1&p=&s=&search=&cid=`. That write endpoint wraps
+  past the last page to page 1; the CLI maps an out-of-range (or mismatched)
   request to an empty `items` page at the requested `--page-index`.
+  `--with-taxonomies` adds `category_ids` and `tags` on each write-list item
+  (from the list payload when present, else the same `GET /posts/{id}` fetch
+  and not-found mapping as `post show --full`, one request per item).
   `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown,
   explicit `description`, read-only `autoDesc` as `auto_description`, plus
   `myConfig`). Default `post show` and `--comments` stay on OpenAPI. Post

@@ -155,7 +155,8 @@ pub(crate) struct DeleteArgs {
 }
 
 /// List posts. A blog name lists that blog's public posts on `OpenAPI`.
-/// No name, or `--include-drafts` / `--category-id` / `--search`, uses the write API.
+/// No name, or `--include-drafts` / `--category-id` / `--search` /
+/// `--with-taxonomies`, uses the write API.
 #[derive(Debug, Args, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ListArgs {
@@ -186,6 +187,12 @@ pub(crate) struct ListArgs {
     #[arg(long = "search", value_parser = NonEmptyStringValueParser::new())]
     #[serde(skip)]
     pub(crate) search: Option<String>,
+
+    /// Attach each post's `category_ids` and `tags` (write API). Uses list
+    /// fields when present; otherwise one `GET /posts/{id}` per item on the page.
+    #[arg(long = "with-taxonomies")]
+    #[serde(skip)]
+    pub(crate) with_taxonomies: bool,
 }
 
 /// Show a post body (`OpenAPI`), full write-API metadata, or comments.

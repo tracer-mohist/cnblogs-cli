@@ -57,6 +57,9 @@ pub(crate) struct PostShowJson {
 }
 
 /// One row from the write API `GET /posts/list` `postList`.
+///
+/// `category_ids` / `tags` are omitted unless present in the list payload or
+/// filled by `post list --with-taxonomies` (via `GET /posts/{id}`).
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct WritePostSummary {
     pub(crate) id: u64,
@@ -71,17 +74,41 @@ pub(crate) struct WritePostSummary {
     pub(crate) date_published: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) date_updated: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) category_ids: Option<Vec<i64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) tags: Option<Vec<String>>,
 }
 
 impl WritePostSummary {
     pub(crate) fn into_format(self) -> String {
         let state = if self.is_draft { "draft" } else { "published" };
-        format!(
+        let mut line = format!(
             "[#{id}] [{state}] {title}",
             id = self.id.bright_green(),
             state = state.bright_cyan(),
             title = self.title.bold().bright_magenta(),
-        )
+        );
+        if let Some(category_ids) = &self.category_ids
+            && !category_ids.is_empty()
+        {
+            let ids = category_ids
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            line.push_str(" [cats:");
+            line.push_str(&ids);
+            line.push(']');
+        }
+        if let Some(tags) = &self.tags
+            && !tags.is_empty()
+        {
+            line.push_str(" [tags:");
+            line.push_str(&tags.join(","));
+            line.push(']');
+        }
+        line
     }
 }
 
