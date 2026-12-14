@@ -141,8 +141,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   `draft`. CLI `--title` / `--category` / `--category-id` / `--tag` /
   `--description` / `--draft`|`--publish` override front matter.
   `--description` / front matter `description` map to write-API
-  `description` (post summary; same field as public `post list`
-  `description`). **Create** defaults to draft unless `--publish` (or
+  `description` (explicit post summary). Public `post list` `description`
+  is that value when non-empty; otherwise the server auto summary
+  (`autoDesc`). **Create** defaults to draft unless `--publish` (or
   `draft: false` in front matter); omitted summary is sent as `""`.
   **Update** `GET /posts/{id}` first so omitted fields stay (body when only
   metadata changes; publish status when neither flag nor front matter sets
@@ -157,8 +158,9 @@ lives in `auth/`, users still run `cnblogs user …`.
   the last page to page 1; the CLI maps an out-of-range (or mismatched)
   request to an empty `items` page at the requested `--page-index`.
   `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown,
-  `description` summary, plus `myConfig`). Default `post show` and
-  `--comments` stay on OpenAPI. Post ids are `1..=2147483647` (`i32::MAX`);
+  explicit `description`, read-only `autoDesc` as `auto_description`, plus
+  `myConfig`). Default `post show` and `--comments` stay on OpenAPI. Post
+  ids are `1..=2147483647` (`i32::MAX`);
   larger values are usage (exit 2) before any network call. Missing posts:
   HTTP 404, HTTP 400 for the id, and HTTP 200 with an empty body or JSON
   `null` map to `Error::NotFound` (`post {id} not found`, exit 4) on both

@@ -46,17 +46,18 @@ fn categories_json() -> String {
 }
 
 fn blog_post_json(title: &str, body: &str, is_draft: bool) -> String {
-    blog_post_json_with_description(title, body, "", is_draft)
+    blog_post_json_with_summaries(title, body, "", "", is_draft)
 }
 
-fn blog_post_json_with_description(
+fn blog_post_json_with_summaries(
     title: &str,
     body: &str,
     description: &str,
+    auto_desc: &str,
     is_draft: bool,
 ) -> String {
     format!(
-        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","description":"{description}","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
+        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","description":"{description}","autoDesc":"{auto_desc}","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
         published = !is_draft
     )
 }
@@ -401,7 +402,25 @@ fn write_post_mock(req: &common::CapturedRequest) -> MockResponse {
     if req.method == "GET" && path == "/write/posts/7" {
         return MockResponse::json(
             200,
-            blog_post_json_with_description("Full", "# Body", "Public summary", false),
+            blog_post_json_with_summaries(
+                "Full",
+                "# Body",
+                "Public summary",
+                "Auto excerpt unused when description set",
+                false,
+            ),
+        );
+    }
+    if req.method == "GET" && path == "/write/posts/8" {
+        return MockResponse::json(
+            200,
+            blog_post_json_with_summaries(
+                "EmptyDesc",
+                "# Body",
+                "",
+                "Server auto summary for public list",
+                false,
+            ),
         );
     }
     if req.method == "GET" && path == "/write/v2/blog-category-types/1/categories" {
@@ -471,11 +490,26 @@ async fn post_list_search_and_show_full() {
     assert_eq!(shown.status, Some(0), "stderr={}", shown.stderr);
     assert_eq!(shown.stdout_json()["title"], "Full");
     assert_eq!(shown.stdout_json()["description"], "Public summary");
+    assert_eq!(
+        shown.stdout_json()["auto_description"],
+        "Auto excerpt unused when description set"
+    );
     assert_eq!(shown.stdout_json()["post_body"], "# Body");
     assert_eq!(shown.stdout_json()["is_markdown"], true);
     assert_eq!(shown.stdout_json()["category_ids"][0], 3);
     assert_eq!(shown.stdout_json()["tags"][0], "tag");
     assert_eq!(shown.stdout_json()["is_draft"], false);
+
+    let empty_desc = CliCommand::new(&["--json", "post", "show", "8", "--full"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(empty_desc.status, Some(0), "stderr={}", empty_desc.stderr);
+    assert_eq!(empty_desc.stdout_json()["description"], "");
+    assert_eq!(
+        empty_desc.stdout_json()["auto_description"],
+        "Server auto summary for public list"
+    );
     server.shutdown().await;
 }
 

@@ -137,7 +137,7 @@ Delete without `--yes` (and without `--dry-run`) → Usage exit `2`.
 | `post list <blog>` | Array of OpenAPI posts (another user's public blog) |
 | `post list` / `--include-drafts` / `--category-id` / `--search` | Write-API page: `items`, `page_index`, `page_size`, `total_count` |
 | `post show <id>` | `{"id":…,"markdown":"…"}` |
-| `post show <id> --full` | Write-API post (`id`,`title`,`url`,`description`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
+| `post show <id> --full` | Write-API post (`id`,`title`,`url`,`description`,`auto_description`,`post_body`,`category_ids`,`tags`,`site_category_id?`,`is_markdown`,`is_draft`,`access_permission`,`my_config?`) |
 | `post show <id> --comments` | Same as `post comment list` (comment array) |
 | `post create <file.md\|-> …` | `{"id":…,"published":bool}` (`-` = stdin) |
 | `post update <id> [file.md\|-] …` | `{"id":…,"published":bool}` (file optional; metadata-only keeps the body) |
@@ -160,9 +160,12 @@ slots). Unresolved category names appear as `categoryNames`. Delete without
 `--yes` and without `--dry-run` → Usage exit `2`. `--dry-run` is checked first.
 Front matter is a YAML subset: `title`, `categories`, `tags`,
 `description`, `draft` only (see architecture docs). `--description` /
-front matter `description` sets the post summary (write-API `description`,
-same field as public `post list` `description`). On update, omit it to leave
-the current summary unchanged. File path `-` reads Markdown from stdin.
+front matter `description` sets the explicit post summary (write-API
+`description`). On update, omit it to leave the current summary unchanged.
+`post show --full` also returns read-only `auto_description` (write-API
+`autoDesc`). Public `post list <blog>` `description` is the explicit summary
+when set; when that field is empty the list shows the server auto summary.
+File path `-` reads Markdown from stdin.
 
 `post list <blog>` is the public OpenAPI list. With no blog name, or with
 `--include-drafts`, `--category-id`, or `--search`, the list is
@@ -171,7 +174,8 @@ When `--page-index` is past the last page (or the write API reports a
 different `pageIndex` than requested, which happens when that endpoint wraps
 to page 1), the CLI returns an empty `items` array with the requested
 `page_index`, and keeps `page_size` / `total_count` from the response.
-`post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`.
+`post show --full` is `GET /posts/{id}` and returns raw Markdown in `post_body`,
+plus `description` and read-only `auto_description` (`autoDesc`).
 `post show --comments` lists comments via OpenAPI (same shape as
 `post comment list`). Default `post show` reads `GET /api/blogposts/{id}/body`.
 
@@ -237,6 +241,7 @@ an empty body; then success is `{"created":true}`.
   "title": "Draft note",
   "url": "https://www.cnblogs.com/ada/p/42",
   "description": "Short summary for the public list",
+  "auto_description": "Server-generated excerpt when description is empty",
   "post_body": "# Draft note\n\nBody…",
   "category_ids": [3],
   "tags": ["cli"],

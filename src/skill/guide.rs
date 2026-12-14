@@ -318,7 +318,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "read full post Markdown including drafts",
         use_command: "post show <id> --full",
-        notes: "write API GET /posts/{id}; JSON includes description (summary)",
+        notes: "write API GET /posts/{id}; JSON includes description and auto_description",
     },
     DecisionEntry {
         goal: "manage categories",
