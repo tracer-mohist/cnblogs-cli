@@ -91,8 +91,8 @@ Conventions (every script under `scripts/`):
 Verify a tag after checking it out (used by `release.yml`):
 
 ```sh
-bash scripts/release/verify.sh v1.0.0
-# or: mise run release:verify -- v1.0.0
+bash scripts/release/verify.sh vX.Y.Z
+# or: mise run release:verify -- vX.Y.Z
 ```
 
 ## Continuous integration
@@ -127,8 +127,8 @@ so the same run continues from the tag job into the publish DAG through
 [job outputs and `needs`](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs#defining-prerequisite-jobs).
 Each job has its own least-privilege
 [`permissions`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idpermissions);
-the workflow-level default is `permissions: {}`. There is no `workflow_call`
-entry: in-workflow continuation replaced the old two-file hop.
+the workflow-level default is `permissions: {}`. Publish continues in the
+same workflow via job outputs and `needs` (no separate `workflow_call` entry).
 
 ```mermaid
 flowchart TD
@@ -176,30 +176,13 @@ Notes:
 - Release PRs opened with `GITHUB_TOKEN` do **not** get Actions CI automatically
   (GitHub rule). Review the diff and/or run `mise run check` locally before
   merge; you may also dispatch `ci` manually on the branch.
-- Release PRs should count from the latest `v*` tag (the current baseline is
-  `v1.0.0`). Confirm the new changelog section looks right; edit the release
-  PR if needed before merging.
+- Release PRs should count from the latest `v*` tag. Confirm the new changelog
+  section looks right; edit the release PR if needed before merging.
 - Archive name stays `cnblogs-<version>-<target>.zip`. Release jobs do not use
   rust-cache.
-### Package rename and `git_only`
-
-With `git_only = true`, release-plz finds the latest tag matching
-`git_tag_name` (`v{{ version }}`), checks out that commit in a temporary
-worktree, and loads the package by the **current** `[package].name` (see
-[config: `git_only`](https://release-plz.dev/docs/config) and
-[`process_git_only_package`](https://github.com/release-plz/release-plz/blob/release-plz-v0.5.0/crates/release_plz_core/src/next_ver.rs)).
-There is **no** documented package-level field for an old-name mapping;
-`git_only_release_tag_name` was proposed in
-[release-plz#2512](https://github.com/release-plz/release-plz/pull/2512) and
-explicitly folded into `git_tag_name` instead of becoming a separate override.
-
-The current baseline is `v1.0.0` on a tree whose `[package].name` is already
-`cnblogs`. Older `v0*` tags were removed when that baseline was cut.
-
-If you ever rename the Cargo package again, retag (or add) a `v*` baseline on a
-commit that already uses the **new** name and a matching `Cargo.toml` version
-before expecting `release-plz` to resume. Do not push `v*` tags from agents
-except through the release-plz PR flow; a human `v*` push or `workflow_dispatch` still enters the publish path of `release.yml`.
+- Do not push `v*` tags from agents except through the release-plz PR flow; a
+  human `v*` push or `workflow_dispatch` still enters the publish path of
+  `release.yml`.
 
 ## Versioning
 
