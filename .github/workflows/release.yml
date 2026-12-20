@@ -153,26 +153,41 @@ jobs:
           TAG: ${{ steps.resolve.outputs.tag }}
         run: bash scripts/release/verify.sh "$TAG" >>"$GITHUB_OUTPUT"
 
+  # One macos-latest job builds both darwin targets sequentially so the
+  # publish DAG does not need two concurrent macOS runners (see #81).
+  # Linux/Windows stay one-target-per-job. Artifact names stay
+  # cnblogs-<version>-<target>.zip for all five targets.
   build:
     needs: [prepare]
     # Ancestor release-plz-release is skipped on dispatch / tag push.
     # Without an explicit status check, the default success() gate skips
     # this job even when prepare succeeded.
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
-    name: ${{ matrix.targets.alias }}
-    runs-on: ${{ matrix.targets.os }}
+    name: ${{ matrix.alias }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        targets:
-          - { os: macos-latest,   target: aarch64-apple-darwin,      alias: aarch64-apple-darwin }
-          - { os: macos-latest,   target: x86_64-apple-darwin,       alias: x86_64-apple-darwin }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  alias: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-latest,  target: x86_64-unknown-linux-musl, alias: x86_64-unknown-linux-musl }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc,    alias: x86_64-pc-windows-msvc }
+        include:
+          - os: macos-latest
+            alias: apple-darwin
+            target: aarch64-apple-darwin
+            extra_target: x86_64-apple-darwin
+          - os: ubuntu-latest
+            alias: x86_64-unknown-linux-gnu
+            target: x86_64-unknown-linux-gnu
+            extra_target: ""
+          - os: ubuntu-latest
+            alias: x86_64-unknown-linux-musl
+            target: x86_64-unknown-linux-musl
+            extra_target: ""
+          - os: windows-latest
+            alias: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-msvc
+            extra_target: ""
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -180,10 +195,10 @@ jobs:
           persist-credentials: false
 
       - name: Install cross-compilation tools
-        if: startsWith(matrix.targets.os, 'ubuntu')
+        if: startsWith(matrix.os, 'ubuntu')
         uses: taiki-e/setup-cross-toolchain-action@926f9eb3af2b3f41b71e29cebb5615c3114be767 # v1.44.0
         with:
-          target: ${{ matrix.targets.target }}
+          target: ${{ matrix.target }}
           runner: none
 
       - name: Build archive
@@ -191,7 +206,7 @@ jobs:
         uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
         with:
           bin: cnblogs
-          target: ${{ matrix.targets.target }}
+          target: ${{ matrix.target }}
           archive: cnblogs-${{ needs.prepare.outputs.version }}-$target
           tar: none
           zip: all
@@ -203,8 +218,31 @@ jobs:
       - name: Upload archive artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.targets.alias }}
+          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
           path: ${{ steps.build.outputs.zip }}
+          if-no-files-found: error
+
+      - name: Build extra archive
+        id: build-extra
+        if: matrix.extra_target != ''
+        uses: taiki-e/upload-rust-binary-action@f0d45ae91ee7b8ee928de7a9d04d893a08bcbec6 # v1.30.2
+        with:
+          bin: cnblogs
+          target: ${{ matrix.extra_target }}
+          archive: cnblogs-${{ needs.prepare.outputs.version }}-$target
+          tar: none
+          zip: all
+          locked: true
+          dry-run: true
+          dry-run-intended: true
+          ref: refs/tags/${{ needs.prepare.outputs.tag }}
+
+      - name: Upload extra archive artifact
+        if: matrix.extra_target != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cnblogs-${{ needs.prepare.outputs.version }}-${{ matrix.extra_target }}
+          path: ${{ steps.build-extra.outputs.zip }}
           if-no-files-found: error
 
   # Create (or reuse) the GitHub Release only after every matrix target succeeds.

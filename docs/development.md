@@ -148,7 +148,7 @@ flowchart TD
   mainPush --> plzRel["release-plz-release"]
   plzRel -->|"tag created"| prepare
   dispatch["workflow_dispatch(tag) or push v* tag"] --> prepare
-  prepare --> build["build matrix (5 targets)"]
+  prepare --> build["build matrix (4 jobs, 5 target archives)"]
   build --> createRel["create-release"]
   createRel --> upload["upload-assets"]
 ```
@@ -167,12 +167,16 @@ flowchart TD
    `cancel-in-progress: false` prevents overlapping tags from concurrent
    `main` pushes.
 5. If a tag was created, the **same run** continues:
-   `prepare` → `build` (five targets) → `create-release` → `upload-assets`.
-   `prepare` verifies tag / `Cargo.toml` / CHANGELOG (version dots escaped in
-   the section regex). `create-release` drafts or reuses the GitHub Release
-   only after every matrix target succeeds. `upload-assets` downloads all
-   zips, uploads with `gh release upload --repo … --clobber`, then undrafts.
-   Neither step deletes an existing release or tag.
+   `prepare` → `build` (four jobs → five target archives) → `create-release`
+   → `upload-assets`. One `macos-latest` job builds both
+   `aarch64-apple-darwin` and `x86_64-apple-darwin` sequentially so publish
+   does not need two concurrent macOS runners. Linux and Windows stay
+   one-target-per-job. `prepare` verifies tag / `Cargo.toml` / CHANGELOG
+   (version dots escaped in the section regex). `create-release` drafts or
+   reuses the GitHub Release only after every build job succeeds.
+   `upload-assets` downloads all zips, uploads with
+   `gh release upload --repo … --clobber`, then undrafts. Neither step
+   deletes an existing release or tag.
 
 `workflow_dispatch` (input: an existing `v*` tag) and a human `git push` of a
 `v*` tag skip the release-plz jobs and enter the same publish DAG. Downstream
@@ -197,8 +201,10 @@ Notes:
   merge; you may also dispatch `ci` manually on the branch.
 - Release PRs should count from the latest `v*` tag. Confirm the new changelog
   section looks right; edit the release PR if needed before merging.
-- Archive name stays `cnblogs-<version>-<target>.zip`. Release jobs do not use
-  rust-cache.
+- Archive name stays `cnblogs-<version>-<target>.zip` for the five targets
+  (`aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-unknown-linux-gnu`,
+  `x86_64-unknown-linux-musl`, `x86_64-pc-windows-msvc`). Release jobs do not
+  use rust-cache.
 - Do not push `v*` tags from agents except through the release-plz PR flow; a
   human `v*` push or `workflow_dispatch` still enters the publish path of
   `release.yml`.
