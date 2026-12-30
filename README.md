@@ -59,6 +59,8 @@ cnblogs post create ./post.md --publish --category-id 3 --tag cli
 printf '%s\n' '---' 'title: from stdin' '---' '' 'body' | cnblogs post create - --dry-run
 cnblogs post update 123 --title 'New'             # keeps body and publish status
 cnblogs post update 123 --description 'Summary'   # set/clear post summary
+cnblogs post update 123 --in-site-candidate       # submit published post to homepage candidates
+cnblogs post update 123 --in-site-candidate --site-category-id 12 --dry-run
 cnblogs post update 123 ./post.md --draft
 cnblogs post delete 123 --dry-run                 # no --yes required
 cnblogs post delete 123 --yes

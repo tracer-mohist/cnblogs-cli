@@ -116,6 +116,14 @@ pub(crate) struct MarkdownWriteFlags {
     #[arg(long = "publish", conflicts_with = "draft")]
     pub(crate) publish: bool,
 
+    /// Submit a published post to the homepage candidate area (`inSiteCandidate` on `POST /posts`)
+    #[arg(long = "in-site-candidate")]
+    pub(crate) in_site_candidate: bool,
+
+    /// Site category id for homepage candidate submission (`siteCategoryId`). List ids with `category list --site`.
+    #[arg(long = "site-category-id", value_parser = validate_non_zero_id)]
+    pub(crate) site_category_id: Option<u64>,
+
     /// Print the write-API request without sending it (update: omitted fields listed as unchanged; no network)
     #[arg(long = "dry-run")]
     pub(crate) dry_run: bool,
