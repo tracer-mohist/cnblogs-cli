@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v4.1.0...v4.2.0) - 2026-12-30
+
+### Added
+
+- submit published posts to homepage candidates ([#83](https://github.com/tracer-mohist/cnblogs-cli/pull/83)) ([#84](https://github.com/tracer-mohist/cnblogs-cli/pull/84))
+
 ## [4.1.0](https://github.com/tracer-mohist/cnblogs-cli/compare/v4.0.0...v4.1.0) - 2026-12-14
 
 ### Added
