@@ -148,6 +148,16 @@ lives in `auth/`, users still run `cnblogs user …`.
   is that value when non-empty; otherwise the server auto summary
   (`autoDesc`). **Create** defaults to draft unless `--publish` (or
   `draft: false` in front matter); omitted summary is sent as `""`.
+  `--in-site-candidate` sets write-API `inSiteCandidate: true` (homepage
+  candidate submission). `--site-category-id` sets `siteCategoryId`. Candidate
+  submission requires a published post. Create without those flags still
+  sends `inSiteCandidate: false`. Update without those flags keeps the
+  current `GET /posts/{id}` values. A published post whose
+  `myConfig.canInSiteCandidate` is false fails with `noSiteCandidateMsg`
+  (API exit 5) and does not report success. After a submission write the
+  CLI re-reads `GET /posts/{id}` and fails if `inSiteCandidate` is still
+  false. `--dry-run` prints the request and does not write. Live homepage
+  candidate submission remains **UNVERIFIED** offline.
   **Update** `GET /posts/{id}` first so omitted fields stay (body when only
   metadata changes; publish status when neither flag nor front matter sets
   it; summary when `--description` / front matter `description` is absent),
@@ -164,8 +174,8 @@ lives in `auth/`, users still run `cnblogs user …`.
   (from the list payload when present, else the same `GET /posts/{id}` fetch
   and not-found mapping as `post show --full`, one request per item).
   `post show --full` uses `GET /posts/{id}` (`blogPost` raw Markdown,
-  explicit `description`, read-only `autoDesc` as `auto_description`, plus
-  `myConfig`). Default `post show` and `--comments` stay on OpenAPI. Post
+  explicit `description`, read-only `autoDesc` as `auto_description`,
+  `site_category_id`, `in_site_candidate`, plus `myConfig`). Default `post show` and `--comments` stay on OpenAPI. Post
   ids are `1..=2147483647` (`i32::MAX`);
   larger values are usage (exit 2) before any network call. Missing posts:
   HTTP 404, HTTP 400 for the id, and HTTP 200 with an empty body or JSON

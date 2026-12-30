@@ -23,9 +23,10 @@ use self::model::{
     WritePostSummary,
 };
 use self::write::{
-    PostPatch, WritePostJson, apply_patch, build_create_body, dry_run_write_body,
+    PostPatch, PublishDecision, WritePostJson, apply_patch, build_create_body, dry_run_write_body,
     explicit_category_ids, json_i64, load_markdown_file, parse_saved_post_id,
     prepare_metadata_only, prepare_post_for_create, prepare_post_for_update_file, published_flag,
+    require_published_for_candidate,
 };
 
 pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> {
@@ -43,6 +44,8 @@ pub(crate) async fn endpoint(cmd: PostCommand, ctx: &mut Context) -> Result<()> 
 async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
     let source = load_markdown_file(&arg.file)?;
     let patch = prepare_post_for_create(&source, &arg.flags)?;
+    let create_published = matches!(patch.publish, PublishDecision::Set(true));
+    require_published_for_candidate(&patch, create_published)?;
     let target = urls::write_url("posts");
     if arg.flags.dry_run {
         let preview = dry_run_write_body(-1, &patch)?;
@@ -65,6 +68,9 @@ async fn handle_create(arg: CreateArgs, ctx: &mut Context) -> Result<()> {
         .get("isDraft")
         .and_then(Value::as_bool)
         .is_some_and(|is_draft| !is_draft);
+    if patch.in_site_candidate {
+        verify_candidate_submission(ctx, id).await?;
+    }
     write_post_success(ctx, id, published)
 }
 
@@ -101,11 +107,91 @@ async fn handle_update(arg: UpdateArgs, ctx: &mut Context) -> Result<()> {
         None
     };
     apply_patch(&mut blog_post, arg.id, &patch, category_ids.as_deref())?;
+    let published_after_patch = published_flag(&blog_post);
+    require_published_for_candidate(&patch, published_after_patch)?;
+    if patch.in_site_candidate {
+        refuse_if_candidate_not_allowed(
+            &current_text,
+            arg.id,
+            published_flag_before_patch(&current_text, arg.id)?,
+        )?;
+    }
     let payload = Value::Object(blog_post);
     let text = api::write_post_json(&ctx.client, &payload).await?;
     let id = parse_saved_post_id(&text)?;
     let published = payload.as_object().is_some_and(published_flag);
+    if patch.in_site_candidate {
+        verify_candidate_submission(ctx, id).await?;
+    }
     write_post_success(ctx, id, published)
+}
+
+fn published_flag_before_patch(text: &str, id: u64) -> Result<bool> {
+    let blog_post = blog_post_object(text, id)?;
+    Ok(published_flag(&blog_post))
+}
+
+/// Refuse candidate submission when the current published post cannot be submitted.
+/// Drafts that this write will publish skip the pre-check; verification after `POST` still runs.
+fn refuse_if_candidate_not_allowed(text: &str, id: u64, currently_published: bool) -> Result<()> {
+    if !currently_published {
+        return Ok(());
+    }
+    let value = write_post_show_value(text, id)?;
+    let Some(config) = value.get("myConfig").and_then(parse_my_config) else {
+        return Ok(());
+    };
+    if config.can_in_site_candidate {
+        return Ok(());
+    }
+    Err(candidate_refusal_error(&config.no_site_candidate_msg))
+}
+
+fn candidate_refusal_error(message: &str) -> Error {
+    let trimmed = message.trim();
+    let text = if trimmed.is_empty() {
+        "homepage candidate submission is not allowed".to_owned()
+    } else {
+        trimmed.to_owned()
+    };
+    Error::Api {
+        message: text,
+        status: None,
+    }
+}
+
+async fn verify_candidate_submission(ctx: &Context, id: u64) -> Result<()> {
+    let text = match api::show_post_full_text(&ctx.client, id).await {
+        Ok(text) => text,
+        Err(err) => {
+            return Err(
+                finalize_ambiguous_show_err(&ctx.client, id, err, ConfirmVia::OpenApi).await,
+            );
+        }
+    };
+    let post = match parse_post_full(&text, id) {
+        Ok(post) => post,
+        Err(err) => {
+            return Err(
+                finalize_ambiguous_show_err(&ctx.client, id, err, ConfirmVia::OpenApi).await,
+            );
+        }
+    };
+    if post.in_site_candidate {
+        return Ok(());
+    }
+    let reason = post
+        .my_config
+        .as_ref()
+        .map_or("", |config| config.no_site_candidate_msg.as_str());
+    if reason.trim().is_empty() {
+        Err(Error::Api {
+            message: "homepage candidate submission was not accepted".into(),
+            status: None,
+        })
+    } else {
+        Err(candidate_refusal_error(reason))
+    }
 }
 
 async fn handle_delete(arg: DeleteArgs, ctx: &mut Context) -> Result<()> {
@@ -505,6 +591,9 @@ fn parse_post_full(text: &str, id: u64) -> Result<PostFullJson> {
         category_ids: json_i64_array(obj.get("categoryIds")),
         tags: json_string_array(obj.get("tags")),
         site_category_id: json_i64(obj.get("siteCategoryId")),
+        in_site_candidate: json_bool(obj, "inSiteCandidate")
+            .or_else(|| json_bool(obj, "isInSiteCandidate"))
+            .unwrap_or(false),
         is_markdown: obj
             .get("isMarkdown")
             .and_then(Value::as_bool)
@@ -513,6 +602,10 @@ fn parse_post_full(text: &str, id: u64) -> Result<PostFullJson> {
         access_permission: json_i64(obj.get("accessPermission")).unwrap_or(0),
         my_config: value.get("myConfig").and_then(parse_my_config),
     })
+}
+
+fn json_bool(obj: &Map<String, Value>, key: &str) -> Option<bool> {
+    obj.get(key).and_then(Value::as_bool)
 }
 
 fn parse_my_config(value: &Value) -> Option<MyConfigJson> {
@@ -819,5 +912,25 @@ mod tests {
         let post = parse_post_full(text, 19_903_293).unwrap();
         assert_eq!(post.category_ids, vec![2_503_257]);
         assert_eq!(post.tags, vec!["LLM"]);
+        assert!(!post.in_site_candidate);
+    }
+
+    #[test]
+    fn parse_post_full_reads_candidate_state() {
+        let text = r#"{"blogPost":{"id":7,"title":"T","url":"","postBody":"b","categoryIds":[],"tags":[],"siteCategoryId":12,"inSiteCandidate":true,"isMarkdown":true,"isDraft":false,"accessPermission":0},"myConfig":{"canInSiteCandidate":true,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}"#;
+        let post = parse_post_full(text, 7).unwrap();
+        assert!(post.in_site_candidate);
+        assert_eq!(post.site_category_id, Some(12));
+        assert!(post.my_config.unwrap().can_in_site_candidate);
+    }
+
+    #[test]
+    fn published_post_without_candidate_permission_is_api_error() {
+        let text = r#"{"blogPost":{"id":7,"isDraft":false,"isPublished":true,"inSiteCandidate":false},"myConfig":{"canInSiteCandidate":false,"noSiteCandidateMsg":"too old","canInSiteHome":false,"noSiteHomeMsg":""}}"#;
+        let err = refuse_if_candidate_not_allowed(text, 7, true).unwrap_err();
+        match err {
+            Error::Api { message, .. } => assert_eq!(message, "too old"),
+            other => panic!("expected Api, got {other:?}"),
+        }
     }
 }

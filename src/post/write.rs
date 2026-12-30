@@ -33,6 +33,10 @@ pub(crate) struct PostPatch {
     pub(crate) description: Option<String>,
     pub(crate) description_set: bool,
     pub(crate) publish: PublishDecision,
+    /// Submit to the homepage candidate area (`inSiteCandidate`).
+    pub(crate) in_site_candidate: bool,
+    /// Optional site category (`siteCategoryId`). `None` leaves the field unchanged on update.
+    pub(crate) site_category_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -114,14 +118,17 @@ pub(crate) fn prepare_metadata_only(flags: &MarkdownWriteFlags) -> Result<PostPa
     };
     let publish = resolve_publish_decision(flags.draft, flags.publish, None);
     let title = flags.title.clone().filter(|value| !value.trim().is_empty());
+    let site_category_id = site_category_id_from_flags(flags)?;
     if title.is_none()
         && !categories_set
         && !tags_set
         && !description_set
         && publish == PublishDecision::KeepExisting
+        && !flags.in_site_candidate
+        && site_category_id.is_none()
     {
         return Err(Error::Usage(
-            "post update requires a Markdown file or at least one of --title, --category, --category-id, --tag, --description, --publish, --draft".into(),
+            "post update requires a Markdown file or at least one of --title, --category, --category-id, --tag, --description, --publish, --draft, --in-site-candidate, --site-category-id".into(),
         ));
     }
     Ok(PostPatch {
@@ -135,6 +142,8 @@ pub(crate) fn prepare_metadata_only(flags: &MarkdownWriteFlags) -> Result<PostPa
         description,
         description_set,
         publish,
+        in_site_candidate: flags.in_site_candidate,
+        site_category_id,
     })
 }
 
@@ -173,6 +182,8 @@ fn prepare_from_source(source: &str, flags: &MarkdownWriteFlags) -> Result<PostP
         description,
         description_set,
         publish: resolve_publish_decision(flags.draft, flags.publish, fm.draft),
+        in_site_candidate: flags.in_site_candidate,
+        site_category_id: site_category_id_from_flags(flags)?,
     })
 }
 
@@ -207,6 +218,30 @@ pub(crate) fn resolve_publish_decision(
     }
 }
 
+fn site_category_id_from_flags(flags: &MarkdownWriteFlags) -> Result<Option<i64>> {
+    match flags.site_category_id {
+        Some(id) => {
+            let parsed = i64::try_from(id).map_err(|_err| {
+                Error::Usage(format!(
+                    "site category id {id} does not fit in a JSON number"
+                ))
+            })?;
+            Ok(Some(parsed))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Homepage candidate submission is only valid for a published post.
+pub(crate) fn require_published_for_candidate(patch: &PostPatch, published: bool) -> Result<()> {
+    if patch.in_site_candidate && !published {
+        return Err(Error::Usage(
+            "homepage candidate submission requires a published post (pass --publish)".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn explicit_category_ids(ids: &[u64]) -> Result<Vec<i64>> {
     ids.iter()
         .map(|id| {
@@ -223,7 +258,7 @@ pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Valu
         PublishDecision::Set(value) => value,
         PublishDecision::KeepExisting => false,
     };
-    json!({
+    let mut body = json!({
         "id": -1,
         "author": "",
         "autoDesc": "",
@@ -240,7 +275,7 @@ pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Valu
         "displayOnHomePage": true,
         "entryName": "",
         "featuredImage": "",
-        "inSiteCandidate": false,
+        "inSiteCandidate": patch.in_site_candidate,
         "inSiteHome": false,
         "includeInMainSyndication": false,
         "isAllowComments": true,
@@ -256,7 +291,13 @@ pub(crate) fn build_create_body(patch: &PostPatch, category_ids: &[i64]) -> Valu
         "removeScript": true,
         "tags": if patch.tags_set { patch.tags.clone() } else { Vec::<String>::new() },
         "title": patch.title.clone().unwrap_or_default(),
-    })
+    });
+    if let Some(site_category_id) = patch.site_category_id
+        && let Some(obj) = body.as_object_mut()
+    {
+        obj.insert("siteCategoryId".into(), Value::from(site_category_id));
+    }
+    body
 }
 
 /// Dry-run create/update view. Category names are shown without a network lookup.
@@ -339,6 +380,13 @@ fn dry_run_update_skeleton(post_id: i64, patch: &PostPatch, ids: &[i64]) -> DryR
     } else {
         unchanged_fields.push("description");
     }
+    if patch.in_site_candidate {
+        map.insert("inSiteCandidate".into(), Value::Bool(true));
+        map.insert("inSiteHome".into(), Value::Bool(false));
+    }
+    if let Some(site_category_id) = patch.site_category_id {
+        map.insert("siteCategoryId".into(), Value::from(site_category_id));
+    }
     DryRunWriteBody {
         body: Value::Object(map),
         unchanged_fields,
@@ -377,6 +425,14 @@ pub(crate) fn apply_patch(
     if let PublishDecision::Set(publish) = patch.publish {
         post.insert("isDraft".into(), Value::Bool(!publish));
         post.insert("isPublished".into(), Value::Bool(publish));
+    }
+    if patch.in_site_candidate {
+        post.insert("inSiteCandidate".into(), Value::Bool(true));
+        // SPA candidate and homepage flags are mutually exclusive.
+        post.insert("inSiteHome".into(), Value::Bool(false));
+    }
+    if let Some(site_category_id) = patch.site_category_id {
+        post.insert("siteCategoryId".into(), Value::from(site_category_id));
     }
     post.insert("postType".into(), json!(1));
     Ok(())
@@ -446,6 +502,8 @@ mod tests {
             description: description.map(str::to_owned),
             draft,
             publish,
+            in_site_candidate: false,
+            site_category_id: None,
             dry_run: false,
         }
     }
@@ -480,6 +538,65 @@ mod tests {
         assert_eq!(body["isMarkdown"], true);
         assert_eq!(body["postType"], 1);
         assert_eq!(body["postBody"], "body\n");
+        assert_eq!(body["inSiteCandidate"], false);
+        assert!(body.get("siteCategoryId").is_none());
+    }
+
+    #[test]
+    fn create_in_site_candidate_sets_write_fields() {
+        let mut write_flags = flags(Some("T"), &[], &[], &[], false, true);
+        write_flags.in_site_candidate = true;
+        write_flags.site_category_id = Some(12);
+        let patch = prepare_post_for_create("---\ntitle: T\n---\nbody\n", &write_flags).unwrap();
+        require_published_for_candidate(&patch, true).unwrap();
+        let body = build_create_body(&patch, &[]);
+        assert_eq!(body["inSiteCandidate"], true);
+        assert_eq!(body["inSiteHome"], false);
+        assert_eq!(body["siteCategoryId"], 12);
+        assert_eq!(body["isDraft"], false);
+    }
+
+    #[test]
+    fn candidate_on_draft_is_usage() {
+        let mut write_flags = flags(Some("T"), &[], &[], &[], true, false);
+        write_flags.in_site_candidate = true;
+        let patch = prepare_post_for_create("---\ntitle: T\n---\nbody\n", &write_flags).unwrap();
+        let err = require_published_for_candidate(&patch, false).unwrap_err();
+        assert!(matches!(err, Error::Usage(_)));
+    }
+
+    #[test]
+    fn update_candidate_dry_run_shows_write_fields() {
+        let mut write_flags = flags(None, &[], &[], &[], false, false);
+        write_flags.in_site_candidate = true;
+        write_flags.site_category_id = Some(7);
+        let patch = prepare_metadata_only(&write_flags).unwrap();
+        let preview = dry_run_write_body(42, &patch).unwrap();
+        assert_eq!(preview.body["inSiteCandidate"], true);
+        assert_eq!(preview.body["inSiteHome"], false);
+        assert_eq!(preview.body["siteCategoryId"], 7);
+        assert!(preview.unchanged_fields.contains(&"title"));
+        assert!(!preview.unchanged_fields.contains(&"inSiteCandidate"));
+    }
+
+    #[test]
+    fn omitted_candidate_stays_unchanged_on_update() {
+        let patch =
+            prepare_metadata_only(&flags(Some("Only title"), &[], &[], &[], false, false)).unwrap();
+        assert!(!patch.in_site_candidate);
+        assert!(patch.site_category_id.is_none());
+        let mut post = serde_json::json!({
+            "id": 3,
+            "title": "Old",
+            "inSiteCandidate": true,
+            "inSiteHome": false,
+            "siteCategoryId": 9,
+            "postBody": "body"
+        });
+        apply_patch(post.as_object_mut().unwrap(), 3, &patch, None).unwrap();
+        assert_eq!(post["inSiteCandidate"], true);
+        assert_eq!(post["siteCategoryId"], 9);
+        assert_eq!(post["title"], "Only title");
     }
 
     #[test]

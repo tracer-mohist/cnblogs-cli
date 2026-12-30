@@ -171,14 +171,14 @@ pub(crate) const COMMAND_ENTRIES: &[CommandEntry] = &[
     },
     CommandEntry {
         path: "post create",
-        summary: "Create Markdown post on write API (default draft; --publish)",
+        summary: "Create Markdown post on write API (default draft; --publish; --in-site-candidate)",
         mutating: true,
         dry_run: true,
         needs_yes: false,
     },
     CommandEntry {
         path: "post update",
-        summary: "Update post on write API; keeps omitted fields",
+        summary: "Update post on write API; keeps omitted fields; --in-site-candidate submits",
         mutating: true,
         dry_run: true,
         needs_yes: false,
@@ -290,7 +290,7 @@ const AGENT_RULES: &[&str] = &[
     "Public reads of another user's blog stay on https://api.cnblogs.com/api where the command says so.",
     "Use --dry-run on mutating write commands before sending; dry-run does no write and redacts secrets as ***. Most dry-runs also skip the network; category delete --dry-run and category create/update --parent-id validation issue read-only GETs and never mutate.",
     "Deletes require --yes unless --dry-run; evaluate --dry-run before --yes. Non-empty category delete also requires --force (server effect on member posts is unverified offline).",
-    "post create defaults to draft; pass --publish to publish. post update keeps omitted fields and publish status unless flagged. --description / front matter description sets the post summary (write-API description).",
+    "post create defaults to draft; pass --publish to publish. post update keeps omitted fields and publish status unless flagged. --description / front matter description sets the post summary (write-API description). --in-site-candidate submits a published post to the homepage candidate area; --site-category-id sets siteCategoryId. post show --full reports in_site_candidate.",
     "This skill command is a read-only prompt only; it is not a publish facade and does not call the network.",
 ];
 
@@ -308,7 +308,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "create or update a Markdown post",
         use_command: "post create | post update",
-        notes: "write API; default create is draft; --description for summary; --dry-run first",
+        notes: "write API; default create is draft; --description for summary; --in-site-candidate to submit a published post; --dry-run first",
     },
     DecisionEntry {
         goal: "list drafts or search own posts",
@@ -323,7 +323,7 @@ const DECISIONS: &[DecisionEntry] = &[
     DecisionEntry {
         goal: "read full post Markdown including drafts",
         use_command: "post show <id> --full",
-        notes: "write API GET /posts/{id}; JSON includes description and auto_description",
+        notes: "write API GET /posts/{id}; JSON includes description, auto_description, in_site_candidate, my_config",
     },
     DecisionEntry {
         goal: "manage categories",

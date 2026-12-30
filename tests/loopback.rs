@@ -62,7 +62,7 @@ fn blog_post_json_with_summaries(
     is_draft: bool,
 ) -> String {
     format!(
-        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","description":"{description}","autoDesc":"{auto_desc}","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
+        r#"{{"blogPost":{{"id":42,"title":"{title}","url":"https://example.test/p/42","description":"{description}","autoDesc":"{auto_desc}","postBody":"{body}","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"inSiteCandidate":false,"inSiteHome":false,"isMarkdown":true,"isDraft":{is_draft},"isPublished":{published},"accessPermission":0}},"myConfig":{{"canInSiteCandidate":false,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#,
         published = !is_draft
     )
 }
@@ -879,6 +879,7 @@ async fn post_list_search_and_show_full() {
     assert_eq!(shown.stdout_json()["category_ids"][0], 3);
     assert_eq!(shown.stdout_json()["tags"][0], "tag");
     assert_eq!(shown.stdout_json()["is_draft"], false);
+    assert_eq!(shown.stdout_json()["in_site_candidate"], false);
 
     let empty_desc = CliCommand::new(&["--json", "post", "show", "8", "--full"])
         .write_api_base(&base)
@@ -1058,6 +1059,7 @@ async fn post_create_metadata_update_body_update_and_delete() {
     assert_eq!(saved["postBody"], "keep-me");
     assert_eq!(saved["isDraft"], true);
     assert_eq!(saved["id"], 42);
+    assert_eq!(saved["inSiteCandidate"], false);
 
     let home = common::temp_home();
     let md = home.join("post.md");
@@ -1341,6 +1343,7 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     assert_eq!(created["body"]["isDraft"], true);
     assert_eq!(created["body"]["categoryNames"][0], "Rust");
     assert_eq!(created["body"]["description"], "");
+    assert_eq!(created["body"]["inSiteCandidate"], false);
     assert!(!created.to_string().contains(OPENAPI_TOKEN));
 
     let post_update = CliCommand::new(&[
@@ -1357,6 +1360,11 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     .await;
     assert_dry_run_ok(&post_update, "POST");
     assert_eq!(post_update.stdout_json()["body"]["title"], "Only");
+    assert!(
+        post_update.stdout_json()["body"]
+            .get("inSiteCandidate")
+            .is_none()
+    );
 
     let post_delete = CliCommand::new(&["--json", "post", "delete", "42", "--dry-run"])
         .write_api_base(&write)
@@ -1392,6 +1400,52 @@ async fn dry_run_commands_make_zero_network_calls_and_redact_secrets() {
     assert_eq!(image.stdout_json()["body"]["file_name"], "image.png");
     assert!(image.stdout_json()["body"].get("bits").is_none());
     common::remove_home(&home);
+
+    assert_eq!(server.request_count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn candidate_dry_run_shows_write_fields_without_network() {
+    let server = LoopbackServer::start(deny_all()).await;
+    let write = server.write_api_base.clone();
+
+    let created = CliCommand::new(&[
+        "--json",
+        "post",
+        "create",
+        "-",
+        "--publish",
+        "--in-site-candidate",
+        "--site-category-id",
+        "12",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .stdin_str("---\ntitle: t\n---\n\nbody\n")
+    .run()
+    .await;
+    assert_dry_run_ok(&created, "POST");
+    assert_eq!(created.stdout_json()["body"]["inSiteCandidate"], true);
+    assert_eq!(created.stdout_json()["body"]["siteCategoryId"], 12);
+    assert_eq!(created.stdout_json()["body"]["isDraft"], false);
+
+    let updated = CliCommand::new(&[
+        "--json",
+        "post",
+        "update",
+        "42",
+        "--in-site-candidate",
+        "--site-category-id",
+        "12",
+        "--dry-run",
+    ])
+    .write_api_base(&write)
+    .run()
+    .await;
+    assert_dry_run_ok(&updated, "POST");
+    assert_eq!(updated.stdout_json()["body"]["inSiteCandidate"], true);
+    assert_eq!(updated.stdout_json()["body"]["siteCategoryId"], 12);
 
     assert_eq!(server.request_count(), 0);
     server.shutdown().await;
@@ -1877,5 +1931,171 @@ async fn post_show_full_non_json_is_not_found_when_peer_absent() {
     assert_eq!(out.stdout, "");
     assert_eq!(out.stderr_json()["error"]["code"], "not_found");
     assert_eq!(out.stderr_json()["error"]["message"], "post 7 not found");
+    server.shutdown().await;
+}
+
+fn published_candidate_post_json(submitted: bool, can_submit: bool, reason: &str) -> String {
+    format!(
+        r#"{{"blogPost":{{"id":42,"title":"Live","url":"https://example.test/p/42","description":"","autoDesc":"","postBody":"keep-me","categoryIds":[3],"tags":["tag"],"siteCategoryId":null,"inSiteCandidate":{submitted},"inSiteHome":false,"isMarkdown":true,"isDraft":false,"isPublished":true,"accessPermission":0}},"myConfig":{{"canInSiteCandidate":{can_submit},"noSiteCandidateMsg":"{reason}","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_update_submits_homepage_candidate_and_show_full_reports_state() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let submitted = Arc::new(AtomicBool::new(false));
+    let submitted_flag = Arc::clone(&submitted);
+    let server = LoopbackServer::start(router(move |req| {
+        assert_pat(req);
+        let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+        if req.method == "GET" && path == "/write/posts/42" {
+            return MockResponse::json(
+                200,
+                published_candidate_post_json(submitted_flag.load(Ordering::SeqCst), true, ""),
+            );
+        }
+        if req.method == "POST" && path == "/write/posts" {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["id"], 42);
+            assert_eq!(body["inSiteCandidate"], true);
+            assert_eq!(body["inSiteHome"], false);
+            assert_eq!(body["siteCategoryId"], 12);
+            assert_eq!(body["isDraft"], false);
+            submitted_flag.store(true, Ordering::SeqCst);
+            return MockResponse::json(200, r#"{"id":42}"#);
+        }
+        MockResponse::json(404, format!(r#"{{"message":"unexpected {path}"}}"#))
+    }))
+    .await;
+    let base = server.write_api_base.clone();
+
+    let updated = CliCommand::new(&[
+        "--json",
+        "post",
+        "update",
+        "42",
+        "--in-site-candidate",
+        "--site-category-id",
+        "12",
+    ])
+    .write_api_base(&base)
+    .run()
+    .await;
+    assert_eq!(updated.status, Some(0), "stderr={}", updated.stderr);
+    assert_eq!(updated.stdout_json()["id"], 42);
+    assert_eq!(updated.stdout_json()["published"], true);
+
+    let shown = CliCommand::new(&["--json", "post", "show", "42", "--full"])
+        .write_api_base(&base)
+        .run()
+        .await;
+    assert_eq!(shown.status, Some(0), "stderr={}", shown.stderr);
+    assert_eq!(shown.stdout_json()["in_site_candidate"], true);
+    assert_eq!(
+        shown.stdout_json()["my_config"]["can_in_site_candidate"],
+        true
+    );
+
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_update_candidate_refusal_includes_server_reason() {
+    let server = LoopbackServer::start(router(|req| {
+        assert_pat(req);
+        let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+        if req.method == "GET" && path == "/write/posts/42" {
+            return MockResponse::json(
+                200,
+                published_candidate_post_json(false, false, "too old for candidate"),
+            );
+        }
+        MockResponse::json(500, r#"{"message":"candidate refusal must not write"}"#)
+    }))
+    .await;
+    let out = CliCommand::new(&["--json", "post", "update", "42", "--in-site-candidate"])
+        .write_api_base(&server.write_api_base)
+        .run()
+        .await;
+    assert_eq!(out.status, Some(5), "stderr={}", out.stderr);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr_json()["error"]["code"], "api");
+    assert_eq!(
+        out.stderr_json()["error"]["message"],
+        "too old for candidate"
+    );
+    assert!(
+        server.requests().iter().all(|req| req.method != "POST"),
+        "refusal must not POST"
+    );
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_create_candidate_requires_publish() {
+    let server = LoopbackServer::start(deny_all()).await;
+    let out = CliCommand::new(&[
+        "--json",
+        "post",
+        "create",
+        "-",
+        "--in-site-candidate",
+        "--dry-run",
+    ])
+    .write_api_base(&server.write_api_base)
+    .stdin_str("---\ntitle: t\n---\n\nbody\n")
+    .run()
+    .await;
+    assert_eq!(out.status, Some(2), "stderr={}", out.stderr);
+    assert!(out.stderr.contains("published"), "stderr={}", out.stderr);
+    assert_eq!(server.request_count(), 0);
+    server.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn post_create_publish_candidate_verifies_submitted_state() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let submitted = Arc::new(AtomicBool::new(false));
+    let submitted_flag = Arc::clone(&submitted);
+    let server = LoopbackServer::start(router(move |req| {
+        assert_pat(req);
+        let path = req.path.split('?').next().unwrap_or(req.path.as_str());
+        if req.method == "POST" && path == "/write/posts" {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+            assert_eq!(body["id"], -1);
+            assert_eq!(body["inSiteCandidate"], true);
+            assert_eq!(body["isDraft"], false);
+            submitted_flag.store(true, Ordering::SeqCst);
+            return MockResponse::json(200, r#"{"id":88}"#);
+        }
+        if req.method == "GET" && path == "/write/posts/88" {
+            let submitted_now = submitted_flag.load(Ordering::SeqCst);
+            return MockResponse::json(
+                200,
+                format!(
+                    r#"{{"blogPost":{{"id":88,"title":"t","url":"","description":"","autoDesc":"","postBody":"body","categoryIds":[],"tags":[],"inSiteCandidate":{submitted_now},"isMarkdown":true,"isDraft":false,"isPublished":true,"accessPermission":0}},"myConfig":{{"canInSiteCandidate":true,"noSiteCandidateMsg":"","canInSiteHome":false,"noSiteHomeMsg":""}}}}"#
+                ),
+            );
+        }
+        MockResponse::json(404, format!(r#"{{"message":"unexpected {path}"}}"#))
+    }))
+    .await;
+    let created = CliCommand::new(&[
+        "--json",
+        "post",
+        "create",
+        "-",
+        "--publish",
+        "--in-site-candidate",
+    ])
+    .write_api_base(&server.write_api_base)
+    .stdin_str("---\ntitle: t\n---\n\nbody\n")
+    .run()
+    .await;
+    assert_eq!(created.status, Some(0), "stderr={}", created.stderr);
+    assert_eq!(created.stdout_json()["id"], 88);
+    assert_eq!(created.stdout_json()["published"], true);
     server.shutdown().await;
 }

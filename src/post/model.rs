@@ -137,6 +137,8 @@ pub(crate) struct PostFullJson {
     pub(crate) tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) site_category_id: Option<i64>,
+    /// Whether the post is currently submitted to the homepage candidate area.
+    pub(crate) in_site_candidate: bool,
     pub(crate) is_markdown: bool,
     pub(crate) is_draft: bool,
     pub(crate) access_permission: i64,
@@ -186,6 +188,18 @@ impl PostFullJson {
             head.push_str(&self.tags.join(", "));
             head.push('\n');
         }
+        if let Some(site_category_id) = self.site_category_id {
+            head.push_str("site_category_id: ");
+            head.push_str(&site_category_id.to_string());
+            head.push('\n');
+        }
+        head.push_str("in_site_candidate: ");
+        head.push_str(if self.in_site_candidate {
+            "true"
+        } else {
+            "false"
+        });
+        head.push('\n');
         if !self.url.is_empty() {
             head.push_str("url: ");
             head.push_str(&self.url);
